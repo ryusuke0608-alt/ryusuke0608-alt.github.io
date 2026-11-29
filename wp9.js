@@ -542,7 +542,7 @@ function initMap() {
   L.tileLayer(MAP_CONFIG.tileUrl,{maxZoom:18,attribution:MAP_CONFIG.attribution,updateWhenIdle:true}).addTo(mapInstance);
   if (state.origin) L.circleMarker([state.origin.lat,state.origin.lon],{radius:7,color:'#1a4a90',fillColor:'#4c85d0',fillOpacity:1}).addTo(mapInstance).bindPopup('出発地点');
   if (state.screen === 'origin') {
-    mapInstance.on('click', ev => { const c=ev.latlng; state.origin={kind:'map_tap',lat:c.lat,lon:c.lng,label:'地図で選んだ地点',selectedAt:new Date().toISOString()}; state.originMessage='地図上の地点を出発地点に設定しました。'; if (!proceedPendingIntent()) back(); });
+    mapInstance.on('click', ev => { const c=ev.latlng; stopGpsWatch(); invalidatePendingGpsRequest(); state.origin={kind:'map_tap',lat:c.lat,lon:c.lng,label:'地図で選んだ地点',selectedAt:new Date().toISOString()}; state.originMessage='地図上の地点を出発地点に設定しました。'; if (!proceedPendingIntent()) back(); });
     return;
   }
   const grouped = new Map();
@@ -620,18 +620,66 @@ render = function () {
   else wp8Render();
   if (state.screen === 'origin' || state.screen === 'results') initMap();
   if (state.screen === 'results') { attachSheet(); pinResultsScroll(); }
+  // 結果画面が描かれるたびに、GPS追随の移動判定の基準を「いま描かれた出発地点」に合わせる
+  if (state.screen === 'results' && state.origin && state.origin.kind === 'gps') gpsRenderedOrigin = { lat: state.origin.lat, lon: state.origin.lon };
   announceScreen();
   if (pendingIntent) focusOriginPrompt();
 };
+// 現在地の追随（2026-11-29 本人指示でリアルタイム反映に変更）:
+// 現在地を出発地点にしたら、移動に合わせて watchPosition で自動更新する。
+// 別の出発地点（プリセット・エリア）を選んだら追随は止まる。
+let gpsWatchId = null;
+let gpsLastRerenderAt = 0;
+let gpsRenderedOrigin = null;
+let gpsRequestSeq = 0;
+function invalidatePendingGpsRequest() {
+  gpsRequestSeq++; // 保留中の現在地取得（一回限り）が、後から選んだ出発地点を上書きしないようにする
+}
+function stopGpsWatch() {
+  gpsRenderedOrigin = null;
+  if (gpsWatchId === null) return;
+  if (typeof navigator !== 'undefined' && navigator.geolocation && typeof navigator.geolocation.clearWatch === 'function') {
+    try { navigator.geolocation.clearWatch(gpsWatchId); gpsWatchId = null; } catch (e) { /* 解除できない場合はIDを保持し、二重登録を防ぐ */ }
+  } else {
+    gpsWatchId = null;
+  }
+}
+function startGpsWatch() {
+  if (gpsWatchId !== null) return true;
+  if (typeof navigator === 'undefined' || !navigator.geolocation || typeof navigator.geolocation.watchPosition !== 'function') return false;
+  gpsWatchId = navigator.geolocation.watchPosition(pos => {
+    if (!state.origin || state.origin.kind !== 'gps') { stopGpsWatch(); return; }
+    const { latitude, longitude, accuracy } = pos.coords;
+    if (!Number.isFinite(latitude) || !Number.isFinite(longitude) || !Number.isFinite(accuracy) || accuracy > 200) return;
+    // 移動量は「いまの結果が描かれた出発地点」から測る（少しずつずれても累積で判定できるように）
+    const base = gpsRenderedOrigin || state.origin;
+    const moved = haversine(base, { lat: latitude, lon: longitude });
+    state.origin = { kind: 'gps', lat: latitude, lon: longitude, accuracyM: accuracy, label: `現在地（精度約${Math.round(accuracy)}m）`, selectedAt: new Date().toISOString() };
+    // 結果画面では、30m以上動いたら再検索する（連続再描画を避けるため10秒に1回まで。
+    // 間引きで見送った場合は gpsRenderedOrigin を更新しないので、次の更新で再判定される）
+    if (moved >= 30 && state.screen === 'results') {
+      const now = Date.now();
+      if (now - gpsLastRerenderAt >= 10000) { gpsLastRerenderAt = now; gpsRenderedOrigin = { lat: latitude, lon: longitude }; render(); }
+    } else if (state.screen !== 'results') {
+      // 結果画面でない間は基準を最新に追随させる（結果画面では再描画した時だけ基準を進める）
+      gpsRenderedOrigin = { lat: latitude, lon: longitude };
+    }
+  }, () => { stopGpsWatch(); }, { enableHighAccuracy: false, maximumAge: 5000 });
+  return true;
+}
 function useGeolocation() {
   state.originMessage='現在地を取得しています…'; render();
   if (!navigator.geolocation) { state.originMessage='このブラウザでは現在地を取得できません。場所を選んでください。'; enter('origin'); return; }
+  const mySeq = ++gpsRequestSeq;
   navigator.geolocation.getCurrentPosition(pos => {
+    if (mySeq !== gpsRequestSeq) return; // 取得中に別の出発地点が選ばれたら、この結果は使わない
     const {latitude,longitude,accuracy}=pos.coords;
     if (!Number.isFinite(latitude)||!Number.isFinite(longitude)||!Number.isFinite(accuracy)||accuracy>200) { state.originMessage='現在地の精度が低いため、場所を選んでください。'; enter('origin'); return; }
     state.origin={kind:'gps',lat:latitude,lon:longitude,accuracyM:accuracy,label:`現在地（精度約${Math.round(accuracy)}m）`,selectedAt:new Date().toISOString()};
-    state.originMessage='現在地を出発地点に設定しました。'; if (!proceedPendingIntent()) render();
-  }, () => { state.originMessage='現在地を取得できませんでした。場所を選んでください。'; enter('origin'); }, {enableHighAccuracy:false,timeout:8000,maximumAge:0});
+    gpsRenderedOrigin = { lat: latitude, lon: longitude };
+    const following = startGpsWatch();
+    state.originMessage=following?'現在地を出発地点に設定しました。移動すると自動で更新されます。':'現在地を出発地点に設定しました。'; if (!proceedPendingIntent()) render();
+  }, () => { if (mySeq !== gpsRequestSeq) return; state.originMessage='現在地を取得できませんでした。場所を選んでください。'; enter('origin'); }, {enableHighAccuracy:false,timeout:8000,maximumAge:0});
 }
 app.addEventListener('click', ev => {
   const sbtn = ev.target.closest('[data-action="settings"],[data-action="toggleIntent"]');
@@ -651,8 +699,8 @@ app.addEventListener('click', ev => {
   if (a==='recenter') { if (mapInstance && state.origin) { mapInstance.setView([state.origin.lat, state.origin.lon], Math.max(mapInstance.getZoom(), 15)); showToast('出発地点に戻りました'); } return; }
   if (a==='geolocate') return useGeolocation();
   if (a==='manualOrigin') return enter('origin');
-  if (a==='preset') { const at=FACILITY_ENTRANCES[key]; if (!at) return; state.origin={kind:'preset',lat:at.lat,lon:at.lon,label:MANUAL_PRESETS.find(p=>p.facility===key)?.label||key,selectedAt:new Date().toISOString()}; state.originMessage='出発地点を設定しました。'; if (!proceedPendingIntent()) back(); return; }
-  if (a==='areaPick') { const at=(typeof AREA_ANCHORS!=='undefined')?AREA_ANCHORS[key]:null; if (!at) return; state.origin={kind:'area',lat:at.lat,lon:at.lon,label:areaOriginLabel(key),selectedAt:new Date().toISOString()}; state.originMessage='出発地点を設定しました。'; if (!proceedPendingIntent()) back(); return; }
+  if (a==='preset') { const at=FACILITY_ENTRANCES[key]; if (!at) return; stopGpsWatch(); invalidatePendingGpsRequest(); state.origin={kind:'preset',lat:at.lat,lon:at.lon,label:MANUAL_PRESETS.find(p=>p.facility===key)?.label||key,selectedAt:new Date().toISOString()}; state.originMessage='出発地点を設定しました。'; if (!proceedPendingIntent()) back(); return; }
+  if (a==='areaPick') { const at=(typeof AREA_ANCHORS!=='undefined')?AREA_ANCHORS[key]:null; if (!at) return; stopGpsWatch(); invalidatePendingGpsRequest(); state.origin={kind:'area',lat:at.lat,lon:at.lon,label:areaOriginLabel(key),selectedAt:new Date().toISOString()}; state.originMessage='出発地点を設定しました。'; if (!proceedPendingIntent()) back(); return; }
   if (a==='selectCard') { highlightCard(id, true); const spot=SPOTS.find(s=>s.id===id); if (spot) selectFacilityMarker(spot.facility); return; }
   if (a==='focusMap') { const spot=SPOTS.find(s=>s.id===id), marker=spot&&facilityMarkers.get(spot.facility); highlightCard(id, false); if (spot) selectFacilityMarker(spot.facility); if (marker&&mapInstance) { marker.openPopup(); mapInstance.panTo(marker.getLatLng()); document.getElementById('map').scrollIntoView({behavior:'smooth',block:'center'}); } return; }
   if (a==='goUse') return enter('route');
