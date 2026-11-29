@@ -12,8 +12,10 @@
   <url><loc>https://yasumiru.kei-lab.xyz/areas/yokohama-nursing.html</loc><lastmod>2026-11-28</lastmod></url>
   <url><loc>https://yasumiru.kei-lab.xyz/areas/yokohama-diaper.html</loc><lastmod>2026-11-28</lastmod></url>
   <url><loc>https://yasumiru.kei-lab.xyz/areas/yokohama-storage.html</loc><lastmod>2026-11-28</lastmod></url>
+  <url><loc>https://yasumiru.kei-lab.xyz/areas/oji-rest.html</loc><lastmod>2026-11-28</lastmod></url>
   <url><loc>https://yasumiru.kei-lab.xyz/areas/oji-nursing.html</loc><lastmod>2026-11-28</lastmod></url>
   <url><loc>https://yasumiru.kei-lab.xyz/areas/oji-diaper.html</loc><lastmod>2026-11-28</lastmod></url>
+  <url><loc>https://yasumiru.kei-lab.xyz/areas/oji-work.html</loc><lastmod>2026-11-28</lastmod></url>
   <url><loc>https://yasumiru.kei-lab.xyz/areas/akabane-toilet.html</loc><lastmod>2026-11-28</lastmod></url>
   <url><loc>https://yasumiru.kei-lab.xyz/areas/akabane-rest.html</loc><lastmod>2026-11-28</lastmod></url>
   <url><loc>https://yasumiru.kei-lab.xyz/areas/akabane-nursing.html</loc><lastmod>2026-11-28</lastmod></url>
@@ -36,15 +38,19 @@
   <url><loc>https://yasumiru.kei-lab.xyz/areas/yurakucho-ginza-rest.html</loc><lastmod>2026-11-28</lastmod></url>
   <url><loc>https://yasumiru.kei-lab.xyz/areas/yurakucho-ginza-nursing.html</loc><lastmod>2026-11-28</lastmod></url>
   <url><loc>https://yasumiru.kei-lab.xyz/areas/yurakucho-ginza-diaper.html</loc><lastmod>2026-11-28</lastmod></url>
+  <url><loc>https://yasumiru.kei-lab.xyz/areas/yurakucho-ginza-work.html</loc><lastmod>2026-11-28</lastmod></url>
   <url><loc>https://yasumiru.kei-lab.xyz/areas/ueno-toilet.html</loc><lastmod>2026-11-28</lastmod></url>
   <url><loc>https://yasumiru.kei-lab.xyz/areas/ueno-rest.html</loc><lastmod>2026-11-28</lastmod></url>
   <url><loc>https://yasumiru.kei-lab.xyz/areas/ueno-eat.html</loc><lastmod>2026-11-28</lastmod></url>
   <url><loc>https://yasumiru.kei-lab.xyz/areas/ueno-nursing.html</loc><lastmod>2026-11-28</lastmod></url>
   <url><loc>https://yasumiru.kei-lab.xyz/areas/ueno-diaper.html</loc><lastmod>2026-11-28</lastmod></url>
+  <url><loc>https://yasumiru.kei-lab.xyz/areas/ueno-work.html</loc><lastmod>2026-11-28</lastmod></url>
   <url><loc>https://yasumiru.kei-lab.xyz/areas/ueno-storage.html</loc><lastmod>2026-11-28</lastmod></url>
   <url><loc>https://yasumiru.kei-lab.xyz/areas/akihabara-toilet.html</loc><lastmod>2026-11-28</lastmod></url>
+  <url><loc>https://yasumiru.kei-lab.xyz/areas/akihabara-rest.html</loc><lastmod>2026-11-28</lastmod></url>
   <url><loc>https://yasumiru.kei-lab.xyz/areas/akihabara-nursing.html</loc><lastmod>2026-11-28</lastmod></url>
   <url><loc>https://yasumiru.kei-lab.xyz/areas/akihabara-diaper.html</loc><lastmod>2026-11-28</lastmod></url>
+  <url><loc>https://yasumiru.kei-lab.xyz/areas/akihabara-work.html</loc><lastmod>2026-11-28</lastmod></url>
   <url><loc>https://yasumiru.kei-lab.xyz/areas/akihabara-storage.html</loc><lastmod>2026-11-28</lastmod></url>
   <url><loc>https://yasumiru.kei-lab.xyz/areas/shimbashi-shiodome-toilet.html</loc><lastmod>2026-11-28</lastmod></url>
   <url><loc>https://yasumiru.kei-lab.xyz/areas/shimbashi-shiodome-rest.html</loc><lastmod>2026-11-28</lastmod></url>
@@ -64,17 +70,22 @@
   <url><loc>https://yasumiru.kei-lab.xyz/areas/shinjuku-rest.html</loc><lastmod>2026-11-28</lastmod></url>
   <url><loc>https://yasumiru.kei-lab.xyz/areas/shinjuku-nursing.html</loc><lastmod>2026-11-28</lastmod></url>
   <url><loc>https://yasumiru.kei-lab.xyz/areas/shinjuku-diaper.html</loc><lastmod>2026-11-28</lastmod></url>
+  <url><loc>https://yasumiru.kei-lab.xyz/areas/shinjuku-work.html</loc><lastmod>2026-11-28</lastmod></url>
   <url><loc>https://yasumiru.kei-lab.xyz/areas/shinjuku-storage.html</loc><lastmod>2026-11-28</lastmod></url>
   <url><loc>https://yasumiru.kei-lab.xyz/areas/ikebukuro-toilet.html</loc><lastmod>2026-11-28</lastmod></url>
   <url><loc>https://yasumiru.kei-lab.xyz/areas/ikebukuro-rest.html</loc><lastmod>2026-11-28</lastmod></url>
+  <url><loc>https://yasumiru.kei-lab.xyz/areas/ikebukuro-eat.html</loc><lastmod>2026-11-28</lastmod></url>
   <url><loc>https://yasumiru.kei-lab.xyz/areas/ikebukuro-nursing.html</loc><lastmod>2026-11-28</lastmod></url>
   <url><loc>https://yasumiru.kei-lab.xyz/areas/ikebukuro-diaper.html</loc><lastmod>2026-11-28</lastmod></url>
   <url><loc>https://yasumiru.kei-lab.xyz/areas/ikebukuro-kids.html</loc><lastmod>2026-11-28</lastmod></url>
+  <url><loc>https://yasumiru.kei-lab.xyz/areas/ikebukuro-work.html</loc><lastmod>2026-11-28</lastmod></url>
   <url><loc>https://yasumiru.kei-lab.xyz/areas/ikebukuro-storage.html</loc><lastmod>2026-11-28</lastmod></url>
   <url><loc>https://yasumiru.kei-lab.xyz/areas/kitasenju-toilet.html</loc><lastmod>2026-11-28</lastmod></url>
   <url><loc>https://yasumiru.kei-lab.xyz/areas/kitasenju-rest.html</loc><lastmod>2026-11-28</lastmod></url>
+  <url><loc>https://yasumiru.kei-lab.xyz/areas/kitasenju-eat.html</loc><lastmod>2026-11-28</lastmod></url>
   <url><loc>https://yasumiru.kei-lab.xyz/areas/kitasenju-nursing.html</loc><lastmod>2026-11-28</lastmod></url>
   <url><loc>https://yasumiru.kei-lab.xyz/areas/kitasenju-diaper.html</loc><lastmod>2026-11-28</lastmod></url>
+  <url><loc>https://yasumiru.kei-lab.xyz/areas/kitasenju-work.html</loc><lastmod>2026-11-28</lastmod></url>
   <url><loc>https://yasumiru.kei-lab.xyz/areas/kitasenju-storage.html</loc><lastmod>2026-11-28</lastmod></url>
   <url><loc>https://yasumiru.kei-lab.xyz/areas/kinshicho-oshiage-toilet.html</loc><lastmod>2026-11-28</lastmod></url>
   <url><loc>https://yasumiru.kei-lab.xyz/areas/kinshicho-oshiage-rest.html</loc><lastmod>2026-11-28</lastmod></url>
@@ -86,6 +97,7 @@
   <url><loc>https://yasumiru.kei-lab.xyz/areas/kichijoji-nursing.html</loc><lastmod>2026-11-28</lastmod></url>
   <url><loc>https://yasumiru.kei-lab.xyz/areas/kichijoji-diaper.html</loc><lastmod>2026-11-28</lastmod></url>
   <url><loc>https://yasumiru.kei-lab.xyz/areas/kichijoji-kids.html</loc><lastmod>2026-11-28</lastmod></url>
+  <url><loc>https://yasumiru.kei-lab.xyz/areas/kichijoji-work.html</loc><lastmod>2026-11-28</lastmod></url>
   <url><loc>https://yasumiru.kei-lab.xyz/areas/tachikawa-toilet.html</loc><lastmod>2026-11-28</lastmod></url>
   <url><loc>https://yasumiru.kei-lab.xyz/areas/tachikawa-rest.html</loc><lastmod>2026-11-28</lastmod></url>
   <url><loc>https://yasumiru.kei-lab.xyz/areas/tachikawa-eat.html</loc><lastmod>2026-11-28</lastmod></url>
@@ -96,6 +108,7 @@
   <url><loc>https://yasumiru.kei-lab.xyz/areas/machida-rest.html</loc><lastmod>2026-11-28</lastmod></url>
   <url><loc>https://yasumiru.kei-lab.xyz/areas/machida-nursing.html</loc><lastmod>2026-11-28</lastmod></url>
   <url><loc>https://yasumiru.kei-lab.xyz/areas/machida-diaper.html</loc><lastmod>2026-11-28</lastmod></url>
+  <url><loc>https://yasumiru.kei-lab.xyz/areas/machida-work.html</loc><lastmod>2026-11-28</lastmod></url>
   <url><loc>https://yasumiru.kei-lab.xyz/areas/kawasaki-toilet.html</loc><lastmod>2026-11-28</lastmod></url>
   <url><loc>https://yasumiru.kei-lab.xyz/areas/kawasaki-rest.html</loc><lastmod>2026-11-28</lastmod></url>
   <url><loc>https://yasumiru.kei-lab.xyz/areas/kawasaki-eat.html</loc><lastmod>2026-11-28</lastmod></url>
@@ -109,6 +122,7 @@
   <url><loc>https://yasumiru.kei-lab.xyz/areas/omiya-nursing.html</loc><lastmod>2026-11-28</lastmod></url>
   <url><loc>https://yasumiru.kei-lab.xyz/areas/omiya-diaper.html</loc><lastmod>2026-11-28</lastmod></url>
   <url><loc>https://yasumiru.kei-lab.xyz/areas/omiya-kids.html</loc><lastmod>2026-11-28</lastmod></url>
+  <url><loc>https://yasumiru.kei-lab.xyz/areas/omiya-work.html</loc><lastmod>2026-11-28</lastmod></url>
   <url><loc>https://yasumiru.kei-lab.xyz/areas/urawa-toilet.html</loc><lastmod>2026-11-28</lastmod></url>
   <url><loc>https://yasumiru.kei-lab.xyz/areas/urawa-nursing.html</loc><lastmod>2026-11-28</lastmod></url>
   <url><loc>https://yasumiru.kei-lab.xyz/areas/urawa-diaper.html</loc><lastmod>2026-11-28</lastmod></url>
@@ -555,6 +569,4 @@
   <url><loc>https://yasumiru.kei-lab.xyz/areas/koshigaya-rest.html</loc><lastmod>2026-11-28</lastmod></url>
   <url><loc>https://yasumiru.kei-lab.xyz/areas/koshigaya-nursing.html</loc><lastmod>2026-11-28</lastmod></url>
   <url><loc>https://yasumiru.kei-lab.xyz/areas/koshigaya-diaper.html</loc><lastmod>2026-11-28</lastmod></url>
-  <url><loc>https://yasumiru.kei-lab.xyz/areas/koshigaya-work.html</loc><lastmod>2026-11-28</lastmod></url>
-  <url><loc>https://yasumiru.kei-lab.xyz/areas/tokorozawa-toilet.html</loc><lastmod>2026-11-28</lastmod></url>
 </urlset>
