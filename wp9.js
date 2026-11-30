@@ -351,10 +351,18 @@ function renderOrigin() {
 }
 function card(spot, result) {
   const key = state.intent;
-  const important = key === 'rest' ? ['price','indoor','purchaseNo','seating'] : key === 'eat' ? ['seating','eating','outsideFood','price','indoor'] : key === 'diaper' ? ['diaper','male'] : key === 'kids' ? ['kids','price','indoor','age'] : key === 'nursing' ? ['nursing'] : key === 'work' ? ['wifi','power','calls','price'] : key === 'storage' ? ['suitcase','icpay'] : ['toilet'];
+  const important = key === 'rest' ? ['price','indoor','purchaseNo','seating'] : key === 'eat' ? ['seating','eating','outsideFood','price','indoor'] : key === 'diaper' ? ['diaper','male'] : key === 'kids' ? ['kids','price','indoor','age'] : key === 'nursing' ? ['nursing'] : key === 'work' ? ['wifi','power','calls','price'] : key === 'charge' ? ['power','price'] : key === 'storage' ? ['suitcase','icpay'] : ['toilet'];
   const badge = result.kind === 'A' ? '条件に一致' : result.kind === 'B' ? '一部条件を確認できません' : '条件を広げると候補';
-  const unresolved = result.missing?.length ? condText(result.missing[0].key, result.missing[0].v) + (result.missing.length > 1 ? ' ほか' : '') : '';
-  return `<article id="card-${esc(spot.id)}" data-spot-id="${esc(spot.id)}" class="card state-${result.kind}"><div class="card-row"><div class="card-text"><div class="badge">${badge}</div>${openNow(spot) === true ? '<span class="open-now">● いま使える</span>' : ''}<span class="official-mark">✓ 公式情報のみ</span><h3>${esc(spot.name)}</h3><p class="facility">${esc(spot.facility)}</p>${unresolved ? `<p class="alert">${esc(unresolved)}</p>` : ''}<div class="facts">${important.map(k => `<span class="fact ${condValue(spot,k)}">${esc(condText(k,condValue(spot,k)))}</span>`).join('')}</div><p class="meta"><span class="dist">${esc(distanceLabel(spot))}</span>${spot.floor ? `<span class="floor">${esc(String(spot.floor))}</span>` : ''}</p></div>${cardPhotoHtml(spot)}</div><div class="card-actions"><button class="primary" data-action="detail" data-id="${esc(spot.id)}">詳しく見る</button>${(entrance(spot) || (typeof FACILITY_POINTS !== 'undefined' && FACILITY_POINTS[spot.facility])) ? `<button class="secondary" data-action="focusMap" data-id="${esc(spot.id)}">地図で見る</button>` : ''}</div></article>`;
+  /* チップは「用途ごとの固定組＋必須に設定した条件」の和集合にする（2026-11-29 シナリオ
+     第6弾所見2：必須にした条件が一致カードに出ないと、その場で確認済みと分からない）。
+     徒歩は事実ではなく範囲の条件なので除く。 */
+  const mustKeys = Object.entries(state.filters || {}).filter(([k, v]) => v === 'must' && k !== 'walk' && CONDS[k] && !important.includes(k)).map(([k]) => k);
+  const chipKeys = [...important, ...mustKeys];
+  /* 要約行（アラート）は、チップ列に出ていない不足分だけを出す（第5弾S71・第6弾所見1：
+     チップで「未確認」と出ている条件を要約行でも繰り返さない）。 */
+  const missingShown = (result.missing || []).filter(m => !chipKeys.includes(m.key));
+  const unresolved = missingShown.length ? condText(missingShown[0].key, missingShown[0].v) + (missingShown.length > 1 ? ' ほか' : '') : '';
+  return `<article id="card-${esc(spot.id)}" data-spot-id="${esc(spot.id)}" class="card state-${result.kind}"><div class="card-row"><div class="card-text"><div class="badge">${badge}</div>${openNow(spot) === true ? '<span class="open-now">● いま使える</span>' : ''}<span class="official-mark">✓ 公式情報のみ</span><h3>${esc(spot.name)}</h3><p class="facility">${esc(spot.facility)}</p>${unresolved ? `<p class="alert">${esc(unresolved)}</p>` : ''}<div class="facts">${chipKeys.map(k => `<span class="fact ${condValue(spot,k)}">${esc(condText(k,condValue(spot,k)))}</span>`).join('')}</div><p class="meta"><span class="dist">${esc(distanceLabel(spot))}</span>${!walkPoint(spot) && spot.area ? `<span class="area-name">${esc(spot.area)}エリア</span>` : ''}${spot.floor ? `<span class="floor">${esc(String(spot.floor))}</span>` : ''}</p></div>${cardPhotoHtml(spot)}</div><div class="card-actions"><button class="primary" data-action="detail" data-id="${esc(spot.id)}">詳しく見る</button>${(entrance(spot) || (typeof FACILITY_POINTS !== 'undefined' && FACILITY_POINTS[spot.facility])) ? `<button class="secondary" data-action="focusMap" data-id="${esc(spot.id)}">地図で見る</button>` : ''}</div></article>`;
 }
 function quickStrip() {
   const keys = QUICK_CONDS[state.intent] || [];
@@ -445,9 +453,21 @@ renderDetail = function () {
     if (html.includes(dp)) html = html.replace(dp, dp + '<p class="muted">入口は未確認：入口の正確な位置は公式情報で確認できていないため、距離は施設の場所までの目安です。</p>');
   }
   const titleEnd = `<p>${esc(spot.facility)}</p></div>`;
-  if (html.includes(titleEnd)) html = html.replace(titleEnd, titleEnd + detailSummaryHtml(spot) + detailPhotoHtml(spot));
+  if (html.includes(titleEnd)) html = html.replace(titleEnd, titleEnd + detailSummaryHtml(spot) + detailPhotoHtml(spot) + facilityOthersHtml(spot));
   return html;
 };
+/* 同じ施設の別スポット案内（2026-11-30 v69）：詳細を開いた施設に、別の用途で
+   使えるスポットがあれば「この施設では他にも」として出す。出すのは公式確認済みの
+   事実（true のもの）だけ。 */
+const FACILITY_FEATURE_LABELS = { nursing_room: '授乳室', diaper_table: 'おむつ交換台', toilet: 'トイレ', accessible_toilet: '多目的トイレ', kids_space: 'キッズスペース', workspace: '作業スペース', power_available: '電源', wifi_available: 'Wi-Fi', seating: '座席', luggage_storage: '荷物預かり', eating_allowed: '飲食可能' };
+function facilityOthersHtml(spot) {
+  const others = SPOTS.filter(s => s.facility === spot.facility && s.id !== spot.id).map(s => {
+    const feats = Object.entries(FACILITY_FEATURE_LABELS).filter(([k]) => s.facts && s.facts[k] === true).map(([, v]) => v);
+    return feats.length ? { s, feats } : null;
+  }).filter(Boolean);
+  if (!others.length) return '';
+  return `<section class="facility-others"><h2>この施設では他にも</h2>${others.map(({ s, feats }) => `<div class="facility-other-row"><div><strong>${esc(s.name)}</strong><span>${esc(feats.join('・'))}</span></div><button class="secondary" data-action="detail" data-id="${esc(s.id)}">詳しく見る</button></div>`).join('')}</section>`;
+}
 /* ピンの選択状態（2026-11-27 UI改善セット）: 選択中は輪郭だけでなく
    大きさと不透明度も変える（reading-notes の作法）。色分けは維持する。 */
 function selectFacilityMarker(facility) {
@@ -540,7 +560,16 @@ function initMap() {
     mapInstance.on('moveend', () => { if (state.screen === 'results' && mapInstance) state.resultsView = Object.assign(state.resultsView || {}, { intent: state.intent, center: mapInstance.getCenter(), zoom: mapInstance.getZoom() }); });
   }
   L.tileLayer(MAP_CONFIG.tileUrl,{maxZoom:18,attribution:MAP_CONFIG.attribution,updateWhenIdle:true}).addTo(mapInstance);
-  if (state.origin) L.circleMarker([state.origin.lat,state.origin.lon],{radius:7,color:'#1a4a90',fillColor:'#4c85d0',fillOpacity:1}).addTo(mapInstance).bindPopup('出発地点');
+  drawMapOverlays();
+  if (state.screen === 'results') mapInstance.on('move', updateOffscreenGuides);
+}
+let originMarker = null;
+/* 地図の重ね物（出発地点の印・施設の印・画面外ガイド）だけを描く。地図本体の作り直しと分けてあるのは、
+   GPS追随の更新で本体を保ったまま重ね物だけを描き直せるようにするため（2026-11-29）。 */
+function drawMapOverlays() {
+  if (!mapInstance) return;
+  const L = window.L;
+  if (state.origin) originMarker = L.circleMarker([state.origin.lat,state.origin.lon],{radius:7,color:'#1a4a90',fillColor:'#4c85d0',fillOpacity:1}).addTo(mapInstance).bindPopup('出発地点');
   if (state.screen === 'origin') {
     mapInstance.on('click', ev => { const c=ev.latlng; stopGpsWatch(); invalidatePendingGpsRequest(); state.origin={kind:'map_tap',lat:c.lat,lon:c.lng,label:'地図で選んだ地点',selectedAt:new Date().toISOString()}; state.originMessage='地図上の地点を出発地点に設定しました。'; if (!proceedPendingIntent()) back(); });
     return;
@@ -590,7 +619,13 @@ function initMap() {
     if (at) guideTargets.push({ facility: x.s.facility, at });
   }
   updateOffscreenGuides();
-  mapInstance.on('move', updateOffscreenGuides);
+}
+function refreshMapOverlays() {
+  if (!mapInstance) return;
+  if (originMarker) { try { mapInstance.removeLayer(originMarker); } catch (e) {} originMarker = null; }
+  for (const m of facilityMarkers.values()) { try { mapInstance.removeLayer(m); } catch (e) {} }
+  facilityMarkers.clear(); markerBaseStyles.clear(); guideTargets = [];
+  drawMapOverlays();
 }
 function announceScreen() {
   if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return;
@@ -614,12 +649,35 @@ function showToast(message) {
   showToast._timer = setTimeout(() => { if (t.parentNode) t.parentNode.removeChild(t); }, 1800);
 }
 render = function () {
-  if (mapInstance) { mapInstance.remove(); mapInstance=null; facilityMarkers.clear(); markerBaseStyles.clear(); guideTargets = []; }
+  // GPS追随の更新（gpsLightRefresh）では、地図本体とシートのスクロール位置を保ったまま描き直す。
+  // 地図を毎回作り直すと、読み直しの瞬間に画面が崩れて見えるため（2026-11-29 実地所見への対応）。
+  const light = gpsLightRefresh && state.screen === 'results' && !!mapInstance;
+  gpsLightRefresh = false;
+  const savedMapNode = light && typeof document !== 'undefined' && typeof document.getElementById === 'function' ? document.getElementById('map') : null;
+  const sheetBefore = light && typeof document !== 'undefined' && typeof document.getElementById === 'function' ? document.getElementById('sheetBody') : null;
+  const savedScroll = sheetBefore && typeof sheetBefore.scrollTop === 'number' ? sheetBefore.scrollTop : null;
+  if (mapInstance && !light) { mapInstance.remove(); mapInstance=null; facilityMarkers.clear(); markerBaseStyles.clear(); guideTargets = []; }
   if (state.screen === 'settings') { app.innerHTML=renderSettings(); window.scrollTo(0,0); }
   else if (state.screen === 'origin' || state.screen === 'route') { app.innerHTML=state.screen==='origin'?renderOrigin():renderRoute(); window.scrollTo(0,0); }
   else wp8Render();
-  if (state.screen === 'origin' || state.screen === 'results') initMap();
+  let adopted = false;
+  if (light && savedMapNode && typeof document !== 'undefined' && typeof document.getElementById === 'function') {
+    const placeholder = document.getElementById('map');
+    if (placeholder && placeholder !== savedMapNode && typeof placeholder.replaceWith === 'function') { placeholder.replaceWith(savedMapNode); adopted = true; }
+    else if (placeholder === savedMapNode) adopted = true;
+  }
+  if (adopted) {
+    refreshMapOverlays();
+    if (mapInstance && typeof mapInstance.invalidateSize === 'function') mapInstance.invalidateSize();
+  } else if (state.screen === 'origin' || state.screen === 'results') {
+    if (mapInstance) { try { mapInstance.remove(); } catch (e) {} mapInstance=null; facilityMarkers.clear(); markerBaseStyles.clear(); guideTargets = []; }
+    initMap();
+  }
   if (state.screen === 'results') { attachSheet(); pinResultsScroll(); }
+  if (adopted && savedScroll !== null && typeof document !== 'undefined' && typeof document.getElementById === 'function') {
+    const b = document.getElementById('sheetBody');
+    if (b) { b.scrollTop = savedScroll; if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => { const b2 = document.getElementById('sheetBody'); if (b2 && state.screen === 'results') b2.scrollTop = savedScroll; }); }
+  }
   // 結果画面が描かれるたびに、GPS追随の移動判定の基準を「いま描かれた出発地点」に合わせる
   if (state.screen === 'results' && state.origin && state.origin.kind === 'gps') gpsRenderedOrigin = { lat: state.origin.lat, lon: state.origin.lon };
   announceScreen();
@@ -629,6 +687,7 @@ render = function () {
 // 現在地を出発地点にしたら、移動に合わせて watchPosition で自動更新する。
 // 別の出発地点（プリセット・エリア）を選んだら追随は止まる。
 let gpsWatchId = null;
+let gpsLightRefresh = false;
 let gpsLastRerenderAt = 0;
 let gpsRenderedOrigin = null;
 let gpsRequestSeq = 0;
@@ -655,16 +714,16 @@ function startGpsWatch() {
     const base = gpsRenderedOrigin || state.origin;
     const moved = haversine(base, { lat: latitude, lon: longitude });
     state.origin = { kind: 'gps', lat: latitude, lon: longitude, accuracyM: accuracy, label: `現在地（精度約${Math.round(accuracy)}m）`, selectedAt: new Date().toISOString() };
-    // 結果画面では、30m以上動いたら再検索する（連続再描画を避けるため10秒に1回まで。
+    // 結果画面では、10m以上動いたら再検索する（連続再描画を避けるため3秒に1回まで。
     // 間引きで見送った場合は gpsRenderedOrigin を更新しないので、次の更新で再判定される）
-    if (moved >= 30 && state.screen === 'results') {
+    if (moved >= 10 && state.screen === 'results') {
       const now = Date.now();
-      if (now - gpsLastRerenderAt >= 10000) { gpsLastRerenderAt = now; gpsRenderedOrigin = { lat: latitude, lon: longitude }; render(); }
+      if (now - gpsLastRerenderAt >= 3000) { gpsLastRerenderAt = now; gpsRenderedOrigin = { lat: latitude, lon: longitude }; gpsLightRefresh = true; render(); }
     } else if (state.screen !== 'results') {
       // 結果画面でない間は基準を最新に追随させる（結果画面では再描画した時だけ基準を進める）
       gpsRenderedOrigin = { lat: latitude, lon: longitude };
     }
-  }, () => { stopGpsWatch(); }, { enableHighAccuracy: false, maximumAge: 5000 });
+  }, () => { stopGpsWatch(); }, { enableHighAccuracy: true, maximumAge: 1000 });
   return true;
 }
 function useGeolocation() {
