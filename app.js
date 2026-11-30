@@ -6,6 +6,7 @@ const INTENTS = {
   diaper:{icon:'🚼',label:'おむつを替えたい',sub:'交換台のある場所',conditions:{diaper:'must',male:'must',walk:'must'}},
   kids:{icon:'🧸',label:'子どもを遊ばせたい',sub:'キッズスペース',conditions:{kids:'must',price:'must',indoor:'must',age:'prefer',walk:'must'}},
   work:{icon:'💻',label:'作業したい',sub:'Wi-Fi・電源のある場所',conditions:{wifi:'prefer',power:'prefer',calls:'off',walk:'must'}},
+  charge:{icon:'🔌',label:'充電したい',sub:'電源のある場所',conditions:{power:'must',walk:'must'}},
   storage:{icon:'🧳',label:'荷物を預けたい',sub:'コインロッカー・荷物預かり',conditions:{suitcase:'off',icpay:'off',walk:'must'}}
 };
 const CONDS = {
@@ -22,7 +23,7 @@ const CONDS = {
   calls:{label:'通話・Web会議OK',attr:'calls_allowed'}, fee:{label:'無料',attr:'fee_type'},
   suitcase:{label:'スーツケース可',attr:'suitcase_ok'}, icpay:{label:'IC支払い可',attr:'ic_payment'}
 };
-const QUICK_CONDS = {rest:['price','indoor','purchaseNo','walk'],eat:['seating','outsideFood','price','indoor','walk'],diaper:['male','price','walk'],nursing:['nursing','price','walk'],kids:['price','indoor','age','walk'],toilet:['toilet','walk'],work:['wifi','power','calls','price','walk'],storage:['suitcase','icpay','walk']};
+const QUICK_CONDS = {rest:['price','indoor','purchaseNo','walk'],eat:['seating','outsideFood','price','indoor','walk'],diaper:['male','price','walk'],nursing:['nursing','price','walk'],kids:['price','indoor','age','walk'],toilet:['toilet','walk'],work:['wifi','power','calls','price','walk'],charge:['power','price','walk'],storage:['suitcase','icpay','walk']};
 const ATTRS = {seating:'座席',free_seating:'無料で座れる',indoor:'屋内',purchase_required:'購入が必要',eating_allowed:'飲食可能',outside_food_allowed:'持込飲食可能',current_available:'現在の利用可否',price:'利用料金',kids_space:'キッズスペース',age_eligibility:'対象年齢',diaper_table:'おむつ交換台',male_accessible:'男性も利用可能',nursing_room:'授乳室',toilet:'トイレ',accessible_toilet:'多目的トイレ',elevator_present:'エレベーター',step_free:'段差なしで到達',stroller_ok:'ベビーカーのまま入れる',workspace:'作業スペース',wifi_available:'Wi-Fi',power_available:'電源',calls_allowed:'通話・Web会議',food_allowed:'飲食',fee_type:'料金',luggage_storage:'荷物預かり',storage_type:'預かりの種類',locker_sizes:'ロッカーのサイズ',suitcase_ok:'スーツケース',ic_payment:'IC支払い',fee_from:'料金目安',payment_methods:'支払い方法',time_limit_note:'時間制限'};
 const app = document.getElementById('app');
 const state = {screen:'home',intent:null,filters:{},draft:null,priceMode:'freeOnly',walkMinutes:10,relaxed:new Set(),spotId:null,detailFrom:'results',confirmation:null,confirmMain:null,confirmValue:null,confirmSent:null,history:[],origin:null,originMessage:'',selectedSpotId:null};
@@ -31,13 +32,20 @@ const FORM_SHORT = 'https://forms.gle/Zu81eGnTPPFAHziM7';
 function reportUrl(spot){return `${FORM_BASE}?entry.259277641=${encodeURIComponent('誤情報の報告')}&entry.1161295391=${encodeURIComponent(spot.name+'（'+spot.facility+'）')}`;}
 const copy = x => JSON.parse(JSON.stringify(x));
 const esc = x => String(x ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-function enter(screen){state.history.push({screen:state.screen,spotId:state.spotId});state.screen=screen;state._pushed=(state._pushed||0)+1;history.pushState({screen},'',`#${screen}`);render();}
+function enter(screen){/* 結果画面から離れる前に、いまのスクロール位置をブラウザ履歴の現在の
+  エントリへ書き込む。ブラウザの「戻る」で戻ってきたとき、履歴側に残した値から復元する
+  （2026-11-29 シナリオ第4弾所見：ブラウザの戻るでは位置が先頭に戻っていた）。 */
+  if(state.screen==='results'&&typeof history!=='undefined'&&history.replaceState){try{const b=document.getElementById('sheetBody');const sc=b&&typeof b.scrollTop==='number'?b.scrollTop:(state.resultsView&&typeof state.resultsView.scroll==='number'?state.resultsView.scroll:0);history.replaceState({screen:'results',scroll:sc},'','#results');}catch(e){}}
+  state.history.push({screen:state.screen,spotId:state.spotId});state.screen=screen;state._pushed=(state._pushed||0)+1;history.pushState({screen},'',`#${screen}`);render();}
 function back(){state._pushed=Math.max(0,(state._pushed||0)-1);const prev=state.history.pop();if(prev){state.screen=prev.screen;state.spotId=prev.spotId;}else{state.screen='home';}if(history.replaceState)history.replaceState({screen:state.screen},'',`#${state.screen}`);render();}
 function backButton(){/* アプリ内の「戻る」はブラウザ履歴を1つ消費し、実際の遷移は popstate 側の back() に任せる（2026-11-28 シナリオテスト第1弾の指摘：従来は replaceState で現在の履歴エントリを書き換えるだけだったため、アプリ内「戻る」の後にブラウザの戻るを押すと、内部履歴とブラウザ履歴のずれで意図しない画面（条件画面）に戻っていた）。履歴エントリが無い場合（直接開いた等）は従来どおり内部履歴だけで戻る。 */
   if((state._pushed||0)>0&&typeof history.back==='function'){history.back();}else{back();}}
-window.addEventListener('popstate',()=>back());
+window.addEventListener('popstate',e=>{back();/* 履歴エントリにスクロール位置が残っていれば、
+  描画直後・次フレーム・少し遅れての3回で同じ値を入れ直す（レイアウト確定前だと
+  入れた値が丸められるため。attachSheet の復元と同じ作法）。 */
+  const st=e&&e.state;if(st&&typeof st.scroll==='number'&&state.screen==='results'){const apply=()=>{const b=document.getElementById('sheetBody');if(b)b.scrollTop=st.scroll;};apply();if(typeof requestAnimationFrame==='function')requestAnimationFrame(apply);if(typeof setTimeout==='function')setTimeout(apply,400);}});
 function chooseIntent(intent){state.intent=intent;state.filters=copy(INTENTS[intent].conditions);if(state.filters.price===undefined)state.filters.price='prefer';state.priceMode=state.filters.price==='must'?'freeOnly':state.filters.price==='prefer'?'freePrefer':'includePaid';state.walkMinutes=10;state.relaxed=new Set();state.history=[{screen:'home',spotId:null}];state.screen='results';state._pushed=(state._pushed||0)+1;history.pushState({screen:'results'},'','#results');render();}
-function supportsIntent(spot){const f=spot.facts;switch(state.intent){case 'rest':case 'eat':return f.seating===true;case 'diaper':return f.diaper_table===true;case 'kids':return f.kids_space===true;case 'nursing':return f.nursing_room===true;case 'toilet':return f.toilet===true;case 'work':return f.workspace===true;case 'storage':return f.luggage_storage===true;default:return false;}}
+function supportsIntent(spot){const f=spot.facts;switch(state.intent){case 'rest':case 'eat':return f.seating===true;case 'diaper':return f.diaper_table===true;case 'kids':return f.kids_space===true;case 'nursing':return f.nursing_room===true;case 'toilet':return f.toilet===true;case 'work':return f.workspace===true;case 'charge':return f.power_available===true;case 'storage':return f.luggage_storage===true;default:return false;}}
 /* 料金の正本は fee_type（新しい調査で書く項目）。旧項目 price しかないスポットは
    price を読み、両方ある場合は fee_type を優先する。「無料」の条件が price/fee の
    2キーに分かれて別々の項目を読むと、同じ場所で判定が食い違う（2026-11-28
@@ -54,7 +62,7 @@ function condValue(spot,key){const f=spot.facts;switch(key){
   case 'age':return f.age_eligibility===true?'yes':f.age_eligibility===false?'no':'unknown';
   default:{const v=f[CONDS[key].attr];return v===true?'yes':v===false?'no':'unknown';}
 }}
-function condText(key,status){if(status==='yes')return `${CONDS[key].label} ✓`;if(status==='no')return `${CONDS[key].label}：条件外`;if(status==='conditional')return `${CONDS[key].label}：条件付き`;return `${CONDS[key].label}：未確認`;}
+function condText(key,status){if(status==='yes')return `${CONDS[key].label} ✓`;if(status==='no'){if(key==='price'||key==='fee')return '有料';return `${CONDS[key].label}：条件外`;}if(status==='conditional')return `${CONDS[key].label}：条件付き`;return `${CONDS[key].label}：未確認`;}
 function evaluate(spot){let missing=[],negative=[],relaxedMissing=[],soft=[];for(const [key,mode] of Object.entries(state.filters)){if(mode==='off')continue;const v=condValue(spot,key);if(mode==='prefer'){if(v!=='yes')soft.push({key,v});continue;}if(v==='no'){negative.push(key);continue;}if(v!=='yes'){if(state.relaxed.has(key))relaxedMissing.push({key,v});else missing.push({key,v});}}
   if(negative.length)return {kind:'D',negative,missing,soft};
   if(missing.length)return {kind:'B',missing,soft};
@@ -147,7 +155,7 @@ function renderDetail(){
     <section><p class="report-row"><a href="${reportUrl(spot)}" target="_blank" rel="noopener">この情報の誤りを報告する</a></p></section>
     <div class="sticky"><button class="primary" data-action="goUse">ここへ行く</button></div>`;
 }
-function microQuestion(){if(state.intent==='eat')return '持参した食べ物を食べられましたか？';if(state.intent==='rest')return '何も買わずに利用できましたか？';if(state.intent==='kids')return '対象年齢の条件を確認できましたか？';if(state.intent==='diaper')return '男性でもおむつ交換場所を使えましたか？';if(state.intent==='work')return '作業スペースとして使えましたか？';if(state.intent==='storage')return '荷物を預けられましたか？';return 'この設備を利用できましたか？';}
+function microQuestion(){if(state.intent==='eat')return '持参した食べ物を食べられましたか？';if(state.intent==='rest')return '何も買わずに利用できましたか？';if(state.intent==='kids')return '対象年齢の条件を確認できましたか？';if(state.intent==='diaper')return '男性でもおむつ交換場所を使えましたか？';if(state.intent==='work')return '作業スペースとして使えましたか？';if(state.intent==='charge')return '充電できましたか？';if(state.intent==='storage')return '荷物を預けられましたか？';return 'この設備を利用できましたか？';}
 /* 利用確認の回答は運営に届くようにする（2026-11-28 本人決定A案）。
    専用Googleフォームへ送信し、あわせて端末内にも保存して、選んだボタンが
    色を変えたまま残るようにする（現地レビュー指摘：送信後に何を選んだか
