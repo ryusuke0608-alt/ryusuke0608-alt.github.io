@@ -59,6 +59,12 @@ function resultsScrollSig() {
   const o = state.origin;
   return JSON.stringify({ i: state.intent, f: state.filters, w: state.walkMinutes, p: state.priceMode, r: [...state.relaxed].sort(), o: o ? [o.kind, o.lat, o.lon] : null });
 }
+function originKey() {
+  // 地図位置の復元が「いつの中心のものか」を判定するキー（resultsScrollSig の中心部分と同じ考え方）。
+  // 中心が変わっていたら、古い中心側で保存した地図位置は復元しない。
+  const o = state.origin;
+  return o ? JSON.stringify([o.kind, o.lat, o.lon]) : null;
+}
 function attachSheet() {
   const body = document.getElementById('sheetBody');
   if (body) {
@@ -387,7 +393,7 @@ const AREA_PREFECTURE = {
   "甲府":"山梨県","石和":"山梨県","竜王":"山梨県",
   "塩尻":"長野県","飯田":"長野県","佐久":"長野県","松本":"長野県","諏訪":"長野県","長野":"長野県","上田":"長野県",
   "各務原":"岐阜県","岐阜":"岐阜県","多治見":"岐阜県","大垣":"岐阜県",
-  "伊東":"静岡県","興津":"静岡県","御殿場":"静岡県","三島":"静岡県","沼津":"静岡県","焼津":"静岡県","清水町":"静岡県","静岡":"静岡県","東静岡":"静岡県","藤枝":"静岡県","磐田":"静岡県","浜松":"静岡県","掛川":"静岡県","袋井":"静岡県","下田":"静岡県","富士":"静岡県","富士宮":"静岡県",
+  "伊東":"静岡県","興津":"静岡県","御殿場":"静岡県","三島":"静岡県","沼津":"静岡県","焼津":"静岡県","清水町":"静岡県","静岡":"静岡県","東静岡":"静岡県","藤枝":"静岡県","磐田":"静岡県","浜松":"静岡県","掛川":"静岡県","袋井":"静岡県","下田":"静岡県","裾野":"静岡県","富士":"静岡県","富士宮":"静岡県",
   "安城":"愛知県","一宮":"愛知県","稲沢":"愛知県","浦里":"愛知県","栄":"愛知県","岡崎":"愛知県","刈谷":"愛知県","金山":"愛知県","高針":"愛知県","今池":"愛知県","四軒家":"愛知県","守山":"愛知県","春日井":"愛知県","小牧":"愛知県","浄水":"愛知県","甚目寺":"愛知県","瀬戸":"愛知県","西尾":"愛知県","千種":"愛知県","大須":"愛知県","大府":"愛知県","中川":"愛知県","田原":"愛知県","内田橋":"愛知県","半田":"愛知県","尾張旭":"愛知県","平和が丘":"愛知県","豊橋":"愛知県","豊川":"愛知県","豊田":"愛知県","北名古屋":"愛知県","堀田":"愛知県","名古屋駅":"愛知県","常滑":"愛知県","江南":"愛知県","犬山":"愛知県","東海":"愛知県","知立":"愛知県","日進":"愛知県","長久手":"愛知県","豊明":"愛知県",
   "いなべ":"三重県","四日市":"三重県","松阪":"三重県","津":"三重県","鈴鹿":"三重県","亀山":"三重県","伊賀":"三重県","桑名":"三重県",
   "草津":"滋賀県","大津":"滋賀県","彦根":"滋賀県",
@@ -513,7 +519,7 @@ function renderResults() {
   const total = a.length + b.length + c.length;
   const scopeLabel = state.filters.walk === 'off' ? '全エリア' : state.filters.walk === 'prefer' ? `全エリア（徒歩${state.walkMinutes}分を目安）` : `徒歩${state.walkMinutes}分圏内`;
   const intentItems = Object.entries(INTENTS).filter(([id]) => !state.hiddenIntents.has(id)).map(([id, it]) => `<button class="intent-chip${id === state.intent ? ' active' : ''}" data-action="intent" data-id="${id}" aria-pressed="${id === state.intent}">${it.icon} ${esc(it.label)}</button>`).join('');
-  let html = `<div class="results-stage"><div id="map" class="map results-map" aria-label="周辺Spotの地図"></div><button class="icon-btn back-float" data-action="back" aria-label="戻る">←</button><div class="offscreen-guides" id="offscreenGuides"></div>${pinLegendHtml()}${state.origin ? `<button class="locate-btn" data-action="recenter" aria-label="中心に戻る" title="中心に戻る">◎</button>` : ''}<div class="bottom-ops"><button class="origin-line" data-action="manualOrigin" aria-label="中心を変える（現在：${esc(centerName())}）">📍 ${esc(centerName())}</button><div class="ops-row"><button class="intent-select" data-action="intentMenu" aria-expanded="${intentMenuOpen}" aria-haspopup="true" aria-label="目的を切り替える（現在：${esc(i.label)}）">${i.icon} ${esc(i.label)}<span class="caret" aria-hidden="true">▾</span></button><button class="top-btn" data-action="filter">条件</button></div><div class="intent-menu" id="intentMenu"${intentMenuOpen ? '' : ' hidden'} role="group" aria-label="目的を選ぶ">${intentItems}</div><div class="options-bar"><div class="chips-strip">${quickStrip()}${stripChips()}</div></div></div>`;
+  let html = `<div class="results-stage"><div id="map" class="map results-map" aria-label="周辺Spotの地図"></div><button class="icon-btn back-float" data-action="back" aria-label="戻る">←</button><div class="offscreen-guides" id="offscreenGuides"></div>${pinLegendHtml()}${state.origin ? `<button class="locate-btn" data-action="recenter" aria-label="${esc(centerName())}に戻る" title="${esc(centerName())}に戻る">◎</button>` : ''}<div class="bottom-ops"><button class="origin-line" data-action="manualOrigin" aria-label="中心を変える（現在：${esc(centerName())}）">📍 ${esc(centerName())}</button><div class="ops-row"><button class="intent-select" data-action="intentMenu" aria-expanded="${intentMenuOpen}" aria-haspopup="true" aria-label="目的を切り替える（現在：${esc(i.label)}）">${i.icon} ${esc(i.label)}<span class="caret" aria-hidden="true">▾</span></button><button class="top-btn" data-action="filter">条件</button></div><div class="intent-menu" id="intentMenu"${intentMenuOpen ? '' : ' hidden'} role="group" aria-label="目的を選ぶ">${intentItems}</div><div class="options-bar"><div class="chips-strip">${quickStrip()}${stripChips()}</div></div></div>`;
   const wi = a.length <= 3 ? widenInfo(a.length) : null;
   const walkStepper = `<div class="walk-stepper" role="group" aria-label="徒歩の分数を変える"><span class="walk-stepper-label">徒歩</span>${[5, 10, 15].map(n => `<button class="walk-step${n === state.walkMinutes ? ' active' : ''}" data-action="walkSet" data-minutes="${n}" aria-pressed="${n === state.walkMinutes}">${n}分</button>`).join('')}</div>`;
   html += `<div class="sheet${sheetOpen ? ' open' : ''}" id="resultSheet"><button class="sheet-handle" data-action="toggleSheet" aria-expanded="${sheetOpen}"><span class="grip" aria-hidden="true"></span><span class="sheet-count">${i.icon} ${esc(i.label)}：条件に一致 ${a.length}件／未確認の候補 ${b.length + c.length}件</span><span class="sheet-toggle">${sheetOpen ? '閉じる' : '一覧を広げる'}</span></button><div class="sheet-body" id="sheetBody"><div class="result-head"><div><small>📍 ${esc(centerName())}</small><small class="count-note">「必須」の条件が確認できた場所は「条件に一致」に、確認できていない場所は下の候補に出ます。</small><small class="sort-note">並び順：「条件に一致」は必須の条件に多く合う順（同じ場合は近い順）、候補は近い順</small></div>${walkStepper}</div>${wi ? `<div class="options widen-hint"><button class="option" data-action="walkSet" data-minutes="${wi.next}">徒歩${wi.next}分に広げると、条件に一致があと${wi.add}件あります →</button></div>` : ''}`;
@@ -654,8 +660,8 @@ function initMap() {
   mapInstance = L.map(node,{zoomControl:true,scrollWheelZoom:false}).setView(center,zoom);
   if (state.screen === 'results') {
     const saved = state.resultsView;
-    if (saved && saved.intent === state.intent && saved.center) mapInstance.setView([saved.center.lat, saved.center.lng], saved.zoom);
-    mapInstance.on('moveend', () => { if (state.screen === 'results' && mapInstance) state.resultsView = Object.assign(state.resultsView || {}, { intent: state.intent, center: mapInstance.getCenter(), zoom: mapInstance.getZoom() }); });
+    if (saved && saved.intent === state.intent && saved.center && saved.okey === originKey()) mapInstance.setView([saved.center.lat, saved.center.lng], saved.zoom);
+    mapInstance.on('moveend', () => { if (state.screen === 'results' && mapInstance) state.resultsView = Object.assign(state.resultsView || {}, { intent: state.intent, center: mapInstance.getCenter(), zoom: mapInstance.getZoom(), okey: originKey() }); });
   }
   L.tileLayer(MAP_CONFIG.tileUrl,{maxZoom:18,attribution:MAP_CONFIG.attribution,updateWhenIdle:true}).addTo(mapInstance);
   drawMapOverlays();
@@ -869,7 +875,7 @@ app.addEventListener('click', ev => {
   if (a==='intentMenu') { intentMenuOpen = !intentMenuOpen; const menu = document.getElementById('intentMenu'); if (menu) { menu.hidden = !intentMenuOpen; btn.setAttribute('aria-expanded', String(intentMenuOpen)); } return; }
   if (a==='toggleSheet') { if (suppressSheetClick) return; sheetOpen=!sheetOpen; const sheet=document.getElementById('resultSheet'); if (sheet) { sheet.classList.toggle('open',sheetOpen); btn.setAttribute('aria-expanded',String(sheetOpen)); const label=btn.querySelector('.sheet-toggle'); if (label) label.textContent=sheetOpen?'閉じる':'一覧を広げる'; } return; }
   if (a==='resetFilters') { state.filters=Object.fromEntries(Object.keys(CONDS).map(k=>[k,'off'])); state.priceMode='includePaid'; state.relaxed=new Set(); return render(); }
-  if (a==='recenter') { if (mapInstance && state.origin) { mapInstance.setView([state.origin.lat, state.origin.lon], Math.max(mapInstance.getZoom(), 15)); showToast('中心に戻りました'); } return; }
+  if (a==='recenter') { if (mapInstance && state.origin) { mapInstance.setView([state.origin.lat, state.origin.lon], Math.max(mapInstance.getZoom(), 15)); showToast(state.origin.kind === 'gps' ? '現在地に戻りました' : `${centerName()}に戻りました`); } else { showToast('中心に戻れませんでした'); } return; }
   if (a==='facilityPick') { const at=(typeof FACILITY_ENTRANCES!=='undefined'&&FACILITY_ENTRANCES[key])||(typeof FACILITY_POINTS!=='undefined'&&FACILITY_POINTS[key]); if (!at) return; stopGpsWatch(); invalidatePendingGpsRequest(); state.origin={kind:'facility',name:key,lat:at.lat,lon:at.lon,label:key,selectedAt:new Date().toISOString()}; saveOrigin(); state.originMessage=''; if (proceedPendingIntent()) return; if (state.screen==='results') return render(); if (state.screen==='home') { state.originMessage=`${key}を中心に設定しました。用途を選ぶと、その周辺のスポットが出ます。`; return render(); } return back(); }
   if (a==='geolocate') return useGeolocation();
   if (a==='manualOrigin') return enter('origin');
