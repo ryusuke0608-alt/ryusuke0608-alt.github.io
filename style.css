@@ -89,7 +89,7 @@ p.unconfirmed{color:#3d4f45;font-weight:600}
 .offscreen-guides{position:absolute;inset:0;z-index:560;pointer-events:none}
 .offscreen-guide{position:absolute;transform:translate(-50%,-50%);pointer-events:auto;display:flex;align-items:center;gap:4px;background:#26312c;color:#fff;border:1px solid #26312c;border-radius:999px;padding:6px 10px;min-height:36px;font-size:12px;font-weight:700;box-shadow:0 3px 10px #26312c55;white-space:nowrap}
 .offscreen-guide .guide-arrow{font-size:14px;line-height:1}
-.area-pick{padding:4px 16px 8px}.area-pick h2{font-size:16px;margin:10px 0 4px}.area-filter{width:100%;box-sizing:border-box;padding:10px 12px;min-height:44px;border:1px solid #b9c4ce;border-radius:8px;font-size:15px;margin:6px 0 8px}.area-list{display:flex;flex-direction:column;gap:6px;max-height:320px;overflow-y:auto;padding:2px}.area-item{display:flex;justify-content:space-between;align-items:baseline;gap:10px;width:100%;box-sizing:border-box;text-align:left;background:#fff;border:1px solid #b9c4ce;border-radius:8px;padding:10px 12px;min-height:44px;font-size:15px;color:var(--text,#1c2b26)}.area-item strong{min-width:0;overflow-wrap:anywhere}.area-item small{color:var(--muted);font-size:12px;text-align:right;overflow-wrap:anywhere}
+.area-pick{padding:4px 16px 8px}.area-pick h2{font-size:16px;margin:10px 0 4px}.area-filter{width:100%;box-sizing:border-box;padding:10px 12px;min-height:44px;border:1px solid #b9c4ce;border-radius:8px;font-size:15px;margin:6px 0 8px;position:sticky;top:8px;z-index:6;background:#fff;box-shadow:0 2px 8px #26312c14}.area-list{display:flex;flex-direction:column;gap:8px;padding:2px}.area-item{display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%;box-sizing:border-box;text-align:left;background:#fff;border:1px solid #b9c4ce;border-radius:8px;padding:14px;min-height:56px;font-size:15px;color:var(--text,#1c2b26)}.recent-areas h3{font-size:13px;color:var(--muted);margin:12px 0 6px}.area-item strong{min-width:0;overflow-wrap:anywhere}.area-item small{color:var(--muted);font-size:12px;text-align:right;overflow-wrap:anywhere}
 
 /* v69（2026-11-30）: 結果ヘッダの重なり解消（項目6）／固定ボタンの下余白（項目7）／施設またぎ表示 */
 .sheet-body .result-head{flex-wrap:wrap}
@@ -105,3 +105,96 @@ p.unconfirmed{color:#3d4f45;font-weight:600}
 .facility-other-row strong{display:block;font-size:15px}
 .facility-other-row span{color:var(--muted);font-size:13px}
 .facility-other-row .secondary{flex:none;min-height:44px}
+
+/* === B案試作（決定51・UIチェックリスト矛盾点Bの判断材料）: 操作を画面下部（シート直上）へ寄せる === */
+.bottom-ops{position:absolute;left:8px;right:8px;bottom:84px;z-index:590;display:flex;flex-direction:column;gap:6px}
+.bottom-ops .ops-row{display:flex;gap:8px;align-items:center;background:#fffdf8f5;border:1px solid var(--line);border-radius:14px;padding:8px;box-shadow:0 2px 10px #7a6a4d26}
+.bottom-ops .intent-select{flex:1;border-color:#b9c8c2;background:#fff;color:var(--teal-dark)}
+.bottom-ops .top-btn{border-color:#b9c8c2;background:#fff;color:var(--teal-dark)}
+.bottom-ops .options-bar{position:static;box-shadow:0 2px 10px #7a6a4d26}
+.bottom-ops .intent-menu{top:auto;bottom:calc(100% + 6px);left:0;right:0}
+.locate-btn{bottom:236px}
+@media (min-width:900px){
+  .bottom-ops{right:408px}
+  .locate-btn{bottom:236px}
+}
+
+/* === 第3案試作（決定51・バナーなし版）: B案からヘッダー帯自体を無くす === */
+/* 帯が無くなるぶん、結果ステージを画面いっぱいに広げる */
+.results-stage{height:100dvh}
+/* 戻るボタンは地図の上の浮動ボタンにする（白地で地図の上でも見えるように） */
+.back-float{position:absolute;top:10px;left:10px;z-index:590;background:#fff;color:var(--teal-dark);border:1px solid var(--line);border-radius:50%;box-shadow:0 2px 10px #26312c33}
+/* ズームボタンは浮動の戻るボタンと重ならないよう下へずらす */
+.results-stage .leaflet-control-zoom{margin-top:70px}
+/* 出発地点（中心）の名前は下の操作バーの先頭に出す */
+.origin-line{align-self:flex-start;background:#fffdf8f5;border:1px solid var(--line);border-radius:999px;padding:5px 12px;font-size:13px;font-weight:700;color:var(--teal-dark);box-shadow:0 2px 10px #7a6a4d26}
+/* 出発地点に戻るボタン（◎）の位置: 当初は操作バーが1行ぶん高くなるぶん上へ逃がしていた（274px）が、
+   本人の希望（2026-11-30「もう少し下にできる？」）で操作バーのすぐ上まで下げ（250px）、
+   さらに本人の希望（2026-12-01「1番下までさげるのは？」）で、重ならない範囲の一番下まで下げた。
+   実測（390×844）: 操作バーの最上段は出発ピル（左側のみ・幅182px）で、その下のボタン行が幅いっぱいの上限になる。
+   ボタン行の上端は下から206px。ボタンの下端を214px（ボタン行との間隔8px）にすると、ボタンはピルの右の空きに収まり、
+   ピル・ボタン行・条件チップ・シートのいずれとも重ならない。これ以上はボタン行（地点・条件ボタン）に重なるため下げられない */
+.locate-btn{bottom:214px}
+@media (min-width:900px){
+  .locate-btn{bottom:214px}
+}
+
+/* ピン凡例（UIチェックリスト 8-2）: 結果画面の地図の右上に常設する。
+   ピンの色は判定（A/B/C）で変わるため、凡例の丸は色ではなく大きさと
+   不透明度（入口＝大きく不透明／代表点＝小さく半透明）の違いで示す。 */
+.pin-legend{position:absolute;top:10px;right:10px;z-index:560;background:#fffdf8f5;border:1px solid var(--line);border-radius:10px;padding:6px 10px;display:flex;flex-direction:column;gap:4px;font-size:11px;line-height:1.3;color:var(--ink);box-shadow:0 2px 10px #7a6a4d26}
+.pin-legend-item{display:flex;align-items:center;gap:6px;white-space:nowrap}
+.pin-dot{flex:none;border-radius:50%;box-sizing:border-box}
+.pin-dot-entrance{width:16px;height:16px;background:#546ba1;border:3px solid #546ba1;opacity:.88}
+.pin-dot-facility{width:12px;height:12px;background:#546ba1;border:2.5px solid #546ba1;opacity:.55;margin:0 2px}
+@media (min-width:900px){
+  .pin-legend{right:410px}
+}
+
+/* ===== 入り口まわり（決定55・56・57＋決定58・59・60、UIパッケージ1.5） ===== */
+.home-routes{padding-top:2px}
+.home-routes h2{font-size:16px}
+.route-actions{display:flex;gap:8px;flex-wrap:wrap}
+.route-actions .secondary{flex:1;min-height:48px;padding:9px 14px}
+.facility-search{padding-top:2px}
+.facility-search h2{font-size:14px;color:var(--muted);margin-bottom:4px}
+.facility-search .muted{margin:0 0 8px}
+.facility-search-input{width:100%;box-sizing:border-box;padding:9px 12px;min-height:44px;border:1px solid #b9c4ce;border-radius:8px;font-size:15px;background:#fff}
+.facility-candidates{display:flex;flex-direction:column;gap:6px;margin-top:8px}
+.facility-candidate{display:flex;justify-content:space-between;align-items:baseline;gap:10px;width:100%;box-sizing:border-box;text-align:left;background:#fff;border:1px solid #b9c4ce;border-radius:8px;padding:9px 12px;min-height:44px;font-size:15px;color:var(--ink)}
+.facility-candidate strong{min-width:0;overflow-wrap:anywhere}
+.facility-candidate small{color:var(--muted);font-size:12px;text-align:right;flex:none}
+.facility-none{margin:4px 0}
+button.origin-line{cursor:pointer;font:inherit;text-align:left}
+.origin-message.pad{padding:10px 16px 0;margin:0}
+
+/* ===== エリア一覧の区分（5-3前倒し）と入り口画面の長さ見直し（本人の「画面が長すぎ」対応） ===== */
+/* 地方・都道府県の区分見出し: 都道府県の見出しは、絞り込み入力（sticky）の
+   下に続けて追随させる。地方の見出しは大きめの区切りとして置く。 */
+.area-list-grouped{gap:0}
+.area-region{scroll-margin-top:64px;margin-bottom:10px}
+.area-region-head{font-size:17px;font-weight:800;color:var(--teal-dark);margin:16px 0 8px;padding:0 2px 6px;border-bottom:2px solid var(--line)}
+.area-region:first-child .area-region-head{margin-top:6px}
+.area-pref{display:flex;flex-direction:column;gap:8px;margin-bottom:14px}
+.area-pref-head{position:sticky;top:60px;z-index:5;background:var(--cream);font-size:13.5px;font-weight:700;color:var(--ink);margin:0;padding:7px 2px;border-bottom:1px solid var(--line)}
+.region-jump{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0 2px}
+.region-chip{min-height:36px;padding:5px 12px;border-radius:999px;border:1px solid #b9c8c2;background:#fff;color:var(--teal-dark);font-weight:700;font-size:13px}
+/* 入り口画面（ホーム）だけ余白・見出しを詰め、主役の用途グリッドと補助の
+   施設名検索までが1画面に収まる長さを目安にする。ホーム以外には効かせない
+   よう、用途グリッドを持つ画面（＝ホーム）だけに限定する。 */
+.phone:has(> .intent-grid){padding-bottom:24px}
+.phone:has(> .intent-grid) > .top{min-height:64px;padding:10px 16px}
+.phone:has(> .intent-grid) > .top h1{font-size:20px}
+.tagline{padding:10px 16px 0}
+.tagline .catch{font-size:19px;margin-bottom:4px}
+.tagline .sub{font-size:12.5px;line-height:1.5}
+.tagline .scale{margin-top:4px;font-size:12px}
+.intent-grid{gap:9px;padding:8px 16px 10px}
+.intent{min-height:0;padding:10px 10px 9px;gap:4px;border-radius:14px}
+.intent .ic{width:34px;height:34px;font-size:18px}
+.intent strong{font-size:14.5px}
+.intent small{font-size:10.5px;line-height:1.35}
+.footnote{margin:4px 0 0}
+.facility-search{padding:8px 16px 4px}
+.home-tools{margin:8px 0 2px}
+.privacy{margin:10px 0 6px}

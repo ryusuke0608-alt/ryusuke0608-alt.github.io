@@ -5,6 +5,9 @@
    入口も代表点も無い施設は未確認のまま。 */
 let mapInstance = null;
 const facilityMarkers = new Map();
+/* 当たり判定専用の透明マーカー（A1-3）: facility → 見た目のピンの下に敷く
+   透明な大きい円。refreshMapOverlays 等で見た目のピンと一緒に消す。 */
+const facilityHitMarkers = new Map();
 const markerBaseStyles = new Map();
 let guideTargets = [];
 /* spotId → {sec, idx}: 結果リスト内での位置。ピンを押したとき、対象カードが
@@ -33,7 +36,7 @@ function renderOriginPrompt() {
 }
 cycleQuickCondition = function (key) { const mode = state.filters[key] || 'off'; if (mode === 'must' && !state.relaxed.has(key)) { state.relaxed.add(key); } else if (mode === 'must') { state.relaxed.delete(key); state.filters[key] = 'prefer'; if (key === 'price') state.priceMode = 'freePrefer'; } else if (mode === 'prefer') { state.filters[key] = 'off'; state.relaxed.delete(key); if (key === 'price') state.priceMode = 'includePaid'; } else { state.filters[key] = 'must'; if (key === 'price') state.priceMode = 'freeOnly'; } render(); };
 const wpChooseIntent = chooseIntent;
-chooseIntent = function (intent) { state.resultsView = null; sheetOpen = false; intentMenuOpen = false; wpChooseIntent(intent); };
+chooseIntent = function (intent) { state.resultsView = null; sheetOpen = false; intentMenuOpen = false; saveLastIntent(intent); wpChooseIntent(intent); };
 /* 料金チップの表示は、条件画面のラジオと同じ言葉（無料のみ／無料優先／有料も含む）で
    統一する（2026-11-28 シナリオテスト第1弾の指摘：結果のチップだけ「無料 必須」等と
    別表現で、同じ設定なのに画面ごとに言葉が違った）。 */
@@ -47,7 +50,7 @@ if (typeof document !== 'undefined' && document.addEventListener) {
   document.addEventListener('pointerdown', ev => { stripDownPos = (ev.target && ev.target.closest && ev.target.closest('.chips-strip')) ? { x: ev.clientX, y: ev.clientY } : null; }, { passive: true });
   document.addEventListener('pointerup', ev => { if (stripDownPos && (Math.abs(ev.clientX - stripDownPos.x) > 8 || Math.abs(ev.clientY - stripDownPos.y) > 8)) { stripDragMoved = true; if (typeof setTimeout === 'function') setTimeout(() => { stripDragMoved = false; }, 150); } stripDownPos = null; }, { passive: true });
   document.addEventListener('click', ev => { if (stripDragMoved && ev.target && ev.target.closest && ev.target.closest('.chips-strip')) { ev.stopPropagation(); ev.preventDefault(); stripDragMoved = false; } }, true);
-  document.addEventListener('input', ev => { if (ev.target && ev.target.id === 'areaFilter') { const q = ev.target.value.trim(); document.querySelectorAll('.area-list [data-action="areaPick"]').forEach(b => { b.style.display = (!q || (b.dataset.search || '').includes(q)) ? '' : 'none'; }); } });
+  document.addEventListener('input', ev => { if (ev.target && ev.target.id === 'areaFilter') { const q = ev.target.value.trim(); document.querySelectorAll('.area-list [data-action="areaPick"]').forEach(b => { b.style.display = (!q || (b.dataset.search || '').includes(q)) ? '' : 'none'; }); /* 区分見出し（都道府県・地方）は、中のエリアが全て絞り込みで消えたら見出しごと隠す（見出しだけ残ると壊れて見えるため）。地方ジャンプも絞り込み中は隠す。 */ document.querySelectorAll('.area-pref').forEach(g => { g.style.display = [...g.querySelectorAll('[data-action="areaPick"]')].some(b => b.style.display !== 'none') ? '' : 'none'; }); document.querySelectorAll('.area-region').forEach(g => { g.style.display = [...g.querySelectorAll('.area-pref')].some(p => p.style.display !== 'none') ? '' : 'none'; }); const jump = document.getElementById('regionJump'); if (jump) jump.style.display = q ? 'none' : ''; } });
 }
 function resultsScrollSig() {
   // スクロール位置の復元が「いつの結果一覧のものか」を判定する署名。目的・条件・徒歩・料金・
@@ -113,7 +116,7 @@ function pinResultsScroll() {
   if (!resultsResizePinned && typeof window.addEventListener === 'function') { resultsResizePinned = true; window.addEventListener('resize', () => { if (state.screen === 'results') window.scrollTo(0, 0); }, { passive: true }); }
 }
 function entrance(spot) { return FACILITY_ENTRANCES[spot.facility] || null; }
-function originLabel() { return state.origin ? state.origin.label : '出発地点未設定'; }
+function originLabel() { return state.origin ? state.origin.label : '中心は未設定'; }
 function haversine(a, b) {
   const rad = x => x * Math.PI / 180, dLat = rad(b.lat - a.lat), dLon = rad(b.lon - a.lon);
   const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(dLon / 2) ** 2;
@@ -144,7 +147,7 @@ condValue = function (spot, key) {
 function distanceLabel(spot) {
   const wp = walkPoint(spot);
   if (!wp) return '施設入口位置：未確認';
-  if (!state.origin) return '直線距離：出発地点未設定';
+  if (!state.origin) return '中心が未設定のため、距離は未確認';
   const d = haversine(state.origin, wp.at);
   const body = `直線約${Math.round(d / 10) * 10}m（徒歩約${Math.max(1, Math.round(d / 80))}分の目安`;
   return wp.entrance ? `施設入口まで${body}）` : `施設の場所まで${body}・入口は未確認）`;
@@ -335,20 +338,108 @@ function sortCandidates(list, mustDiscount) {
 }
 function loadHiddenIntents(){ try{ const v=JSON.parse(localStorage.getItem('yasumiru.hiddenIntents')||localStorage.getItem('cocomiru.hiddenIntents')||'[]'); return new Set(Array.isArray(v)?v.filter(x=>INTENTS[x]):[]); }catch(e){ return new Set(); } }
 function saveHiddenIntents(){ try{ localStorage.setItem('yasumiru.hiddenIntents', JSON.stringify([...state.hiddenIntents])); }catch(e){} }
+/* 前回の中心の記憶（UIチェックリスト 6-2、決定48パッケージ1）: 出発地点を
+   端末内（localStorage）にだけ保存し、再訪時は前回の中心から始められるように
+   する。保存するのは種類・座標・表示名だけで、位置情報を端末外へは出さない。
+   GPSの中心は、再訪時にそのまま「現在地」とは名乗らず「前回の現在地」と出す
+   （古い位置をいまの位置と誤認させないため）。 */
+function saveOrigin(){ try{ if (state.origin) localStorage.setItem('yasumiru.origin', JSON.stringify({ kind: state.origin.kind, name: state.origin.name || null, lat: state.origin.lat, lon: state.origin.lon, label: state.origin.label })); }catch(e){} }
+function loadSavedOrigin(){ try{ const v=JSON.parse(localStorage.getItem('yasumiru.origin')||'null'); if (!v || !['gps','preset','area','map_tap','facility'].includes(v.kind) || !Number.isFinite(v.lat) || !Number.isFinite(v.lon) || typeof v.label!=='string') return null; return { kind: v.kind, name: v.name || null, lat: v.lat, lon: v.lon, label: v.kind==='gps' ? '前回の現在地' : v.label, restored: true, selectedAt: new Date().toISOString() }; }catch(e){ return null; } }
+/* 最近使ったエリア（UIチェックリスト 6-3、決定48パッケージ1）: エリア選択の
+   履歴を端末内にだけ残し、エリア一覧の上部に出す（最大5件・新しい順）。 */
+function loadRecentAreas(){ try{ const v=JSON.parse(localStorage.getItem('yasumiru.recentAreas')||'[]'); return Array.isArray(v)?v.filter(a=>typeof a==='string'):[]; }catch(e){ return []; } }
+function recordRecentArea(area){ try{ const list=[area,...loadRecentAreas().filter(a=>a!==area)].slice(0,5); localStorage.setItem('yasumiru.recentAreas', JSON.stringify(list)); }catch(e){} }
 state.hiddenIntents = loadHiddenIntents();
 function renderSettings(){
   const visibleCount = Object.keys(INTENTS).filter(id=>!state.hiddenIntents.has(id)).length;
   return `${renderHeader('表示する用途')}<section><p class="muted">ホームに表示する用途を選べます。設定はこの端末の中に保存されます。</p>${Object.entries(INTENTS).map(([id,i])=>{ const on=!state.hiddenIntents.has(id); const lastOne=on&&visibleCount===1; return `<div class="setting-row"><span>${i.icon} ${esc(i.label)}</span><button class="secondary" data-action="toggleIntent" data-id="${id}"${lastOne?' disabled':''}>${on?'表示中':'非表示'}</button></div>`; }).join('')}</section>`;
 }
 function renderHome() {
-  return `${renderHeader('今、何したい？', false)}<section class="tagline"><p class="catch">"したい"時に"使える"場所が"すぐ"見つかる。</p><p class="sub">載っているのは、行政データと施設の公式サイトで確認した情報だけ。休憩・食事・授乳・おむつ替え・トイレなど、色々な用途から探せます。</p><p class="scale">${new Set(SPOTS.map(s => s.area)).size}エリア・全${SPOTS.length}件のスポットを掲載しています。</p></section><section class="intro origin-card"><div class="origin-head"><span class="pin" aria-hidden="true">📍</span><div><h2>出発地点</h2><p class="origin-label">${esc(originLabel())}</p></div></div>${state.originMessage ? `<p class="origin-message" role="status">${esc(state.originMessage)}</p>` : ''}<div class="origin-actions"><button class="secondary main" data-action="geolocate">現在地を使う</button><button class="secondary" data-action="manualOrigin">場所を選ぶ</button></div><p class="muted">位置情報はこの画面の中だけで使います。</p></section><section class="intent-grid">${Object.entries(INTENTS).filter(([id]) => !state.hiddenIntents.has(id)).map(([id, i]) => `<button class="intent" data-action="intent" data-id="${id}"><span class="ic ic-${id}" aria-hidden="true">${i.icon}</span><strong>${i.label}</strong><small>${i.sub}</small></button>`).join('')}</section><div class="home-tools"><button class="secondary" data-action="settings">表示する用途を設定</button><a class="secondary" href="https://forms.gle/Zu81eGnTPPFAHziM7" target="_blank" rel="noopener">要望・誤情報の報告</a></div><details class="privacy"><summary>このサイトについて</summary><p>スグミルは、外出先で『今、使える場所』を探すためのサイトです。掲載している情報は、行政の公開データと施設の公式サイトで確認したものだけです。確認できていない情報は載せていません。そのぶん載っていない場所もありますが、『行ってみたら使えなかった』を減らすための方針です。位置情報は、お使いの端末の中だけで距離の計算に使い、外部へ送ることはありません。地図の表示にはOpenStreetMapを使っていて、地図画像の取得先には、表示している範囲が伝わります。「この場所は使えましたか？」への回答は、運営に送信されます。送られるのは場所と回答の内容だけで、個人を特定する情報は含まれません。表示する用途の設定は、この端末の中に保存されます。誤りにお気づきの点や、掲載のリクエストは、要望フォームから送れます。送られた内容は公開されず、運営だけが確認します。連絡先のメールアドレスを書いた場合は、内容の確認や連絡にだけ使い、対応が終わってから1年を目安に削除します。内容によっては、回答や情報の修正をお約束できない場合があります。</p><p><a href="./safety.html">安全性とデータの取り扱いについて</a></p></details>${renderOriginPrompt()}`;
+  return `${renderHeader('今、何したい？', false)}<section class="tagline"><p class="catch">"したい"時に"使える"場所が"すぐ"見つかる。</p><p class="sub">載っているのは、行政データと施設の公式サイトで確認した情報だけです。</p><p class="scale">${new Set(SPOTS.map(s => s.area)).size}エリア・全${SPOTS.length}件のスポットを掲載しています。</p></section>${state.originMessage ? `<p class="origin-message pad" role="status">${esc(state.originMessage)}</p>` : ''}<section class="intent-grid">${Object.entries(INTENTS).filter(([id]) => !state.hiddenIntents.has(id)).map(([id, i]) => `<button class="intent" data-action="intent" data-id="${id}"><span class="ic ic-${id}" aria-hidden="true">${i.icon}</span><strong>${i.label}</strong><small>${i.sub}</small></button>`).join('')}</section><p class="footnote">用途を選ぶと、初回だけ場所を選ぶ画面が出ます。次回からは、前回の場所でそのまま探せます。</p>${facilitySearchHtml()}<div class="home-tools"><button class="secondary" data-action="settings">表示する用途を設定</button><a class="secondary" href="https://forms.gle/Zu81eGnTPPFAHziM7" target="_blank" rel="noopener">要望・誤情報の報告</a></div><details class="privacy"><summary>このサイトについて</summary><p>スグミルは、外出先で『今、使える場所』を探すためのサイトです。掲載している情報は、行政の公開データと施設の公式サイトで確認したものだけです。確認できていない情報は載せていません。そのぶん載っていない場所もありますが、『行ってみたら使えなかった』を減らすための方針です。スグミルの掲載情報は、AIアシスタントにも読みやすい形で整備して公開しています。位置情報は、お使いの端末の中だけで距離の計算に使い、外部へ送ることはありません。地図の表示にはOpenStreetMapを使っていて、地図画像の取得先には、表示している範囲が伝わります。「この場所は使えましたか？」への回答は、運営に送信されます。送られるのは場所と回答の内容だけで、個人を特定する情報は含まれません。表示する用途の設定は、この端末の中に保存されます。誤りにお気づきの点や、掲載のリクエストは、要望フォームから送れます。送られた内容は公開されず、運営だけが確認します。連絡先のメールアドレスを書いた場合は、内容の確認や連絡にだけ使い、対応が終わってから1年を目安に削除します。内容によっては、回答や情報の修正をお約束できない場合があります。</p><p><a href="./safety.html">安全性とデータの取り扱いについて</a></p></details>`;
 }
+
 function areaOriginLabel(area) { const st = (typeof AREA_ANCHOR_STATIONS !== 'undefined' && AREA_ANCHOR_STATIONS[area]) || ''; return st ? `${area}エリア（中心：${st}）` : `${area}エリア`; }
+/* エリア一覧の区分（UIチェックリスト 5-3 の前倒し）: エリア数が多く、五十音の
+   1枚の長いスクロールでは目的のエリアに届きにくい（本人の「画面が長すぎ」指摘）。
+   地方→都道府県の見出しで区切り、都道府県の見出しはスクロールに追随させ、
+   地方へのジャンプも置く。都道府県の対応は、エリア基点の座標から都道府県の
+   境界データで判定したもの（2026-12-01 生成、全エリア分）。 */
+const AREA_REGIONS = [['北海道', ['北海道']], ['東北', ['青森県', '岩手県', '宮城県', '秋田県', '山形県', '福島県']], ['関東', ['茨城県', '栃木県', '群馬県', '埼玉県', '千葉県', '東京都', '神奈川県']], ['中部', ['新潟県', '富山県', '石川県', '福井県', '山梨県', '長野県', '岐阜県', '静岡県', '愛知県', '三重県']], ['近畿', ['滋賀県', '京都府', '大阪府', '兵庫県', '奈良県', '和歌山県']], ['中国', ['鳥取県', '島根県', '岡山県', '広島県', '山口県']], ['四国', ['徳島県', '香川県', '愛媛県', '高知県']], ['九州・沖縄', ['福岡県', '佐賀県', '長崎県', '熊本県', '大分県', '宮崎県', '鹿児島県', '沖縄県']]];
+const AREA_PREFECTURE = {
+  "旭川":"北海道","芦別":"北海道","釧路":"北海道","恵庭":"北海道","江別":"北海道","札幌":"北海道","室蘭":"北海道","帯広":"北海道","当別":"北海道","苫小牧":"北海道","函館":"北海道","北見":"北海道",
+  "弘前":"青森県","青森":"青森県","八戸":"青森県",
+  "盛岡":"岩手県",
+  "古川":"宮城県","仙台":"宮城県","多賀城":"宮城県","富谷":"宮城県","名取":"宮城県",
+  "秋田":"秋田県",
+  "山形":"山形県","米沢":"山形県",
+  "いわき":"福島県","郡山":"福島県","福島":"福島県",
+  "つくば":"茨城県","ひたちなか":"茨城県","水戸":"茨城県","土浦":"茨城県","那珂":"茨城県","日立":"茨城県","龍ヶ崎":"茨城県",
+  "宇都宮":"栃木県","小山":"栃木県","真岡":"栃木県","足利":"栃木県","栃木":"栃木県",
+  "伊勢崎":"群馬県","高崎":"群馬県","前橋":"群馬県","太田":"群馬県",
+  "羽生":"埼玉県","浦和":"埼玉県","越谷":"埼玉県","宮沢湖":"埼玉県","熊谷":"埼玉県","志木":"埼玉県","春日部":"埼玉県","所沢":"埼玉県","上尾":"埼玉県","神川":"埼玉県","川越":"埼玉県","川口":"埼玉県","草加":"埼玉県","大宮":"埼玉県","谷塚":"埼玉県","秩父":"埼玉県","朝霞":"埼玉県","南浦和":"埼玉県","南鳩ヶ谷":"埼玉県","北本":"埼玉県","和光":"埼玉県","蕨":"埼玉県",
+  "稲毛":"千葉県","浦安市":"千葉県","我孫子":"千葉県","君津":"千葉県","香取":"千葉県","市原":"千葉県","市川":"千葉県","酒々井":"千葉県","習志野市":"千葉県","松戸":"千葉県","千葉":"千葉県","船橋":"千葉県","津田沼":"千葉県","柏":"千葉県","本八幡":"千葉県","幕張":"千葉県","流山おおたかの森":"千葉県","佐倉":"千葉県","成田":"千葉県",
+  "綾瀬":"東京都","王子":"東京都","荻窪":"東京都","葛飾区":"東京都","蒲田":"東京都","吉祥寺":"東京都","錦糸町・押上":"東京都","駒込":"東京都","江戸川区":"東京都","江東区":"東京都","荒川区":"東京都","高田馬場":"東京都","高尾":"東京都","国分寺市":"東京都","国立市":"東京都","狛江市":"東京都","雑色":"東京都","三鷹市":"東京都","志村坂上":"東京都","自由が丘":"東京都","秋葉原":"東京都","渋谷":"東京都","小金井市":"東京都","小平市":"東京都","昭島":"東京都","上野":"東京都","新橋":"東京都","新橋・汐留":"東京都","新宿":"東京都","新小岩":"東京都","神田":"東京都","杉並区":"東京都","世田谷区":"東京都","西葛西":"東京都","西新橋":"東京都","西東京市":"東京都","赤羽":"東京都","赤坂":"東京都","仙川":"東京都","千歳烏山":"東京都","浅草":"東京都","巣鴨":"東京都","多摩センター":"東京都","代々木":"東京都","大井町":"東京都","大森":"東京都","大田区":"東京都","池袋":"東京都","中野区":"東京都","町田":"東京都","調布市":"東京都","東久留米市":"東京都","東京":"東京都","東村山市":"東京都","八王子":"東京都","八王子みなみ野":"東京都","八重洲":"東京都","板橋区":"東京都","品川":"東京都","品川区":"東京都","府中市":"東京都","文京区":"東京都","北千住":"東京都","目黒区":"東京都","門前仲町":"東京都","有楽町・銀座":"東京都","立川":"東京都","両国":"東京都","練馬区":"東京都","六本木":"東京都",
+  "あざみ野":"神奈川県","すすき野":"神奈川県","みなとみらい":"神奈川県","井土ヶ谷":"神奈川県","横須賀":"神奈川県","横浜駅":"神奈川県","横浜青葉":"神奈川県","海老名":"神奈川県","茅ヶ崎":"神奈川県","宮前平":"神奈川県","芹が谷":"神奈川県","戸塚":"神奈川県","厚木":"神奈川県","港南台":"神奈川県","溝の口":"神奈川県","綱島":"神奈川県","小田原":"神奈川県","新横浜":"神奈川県","秦野":"神奈川県","瀬谷":"神奈川県","川崎":"神奈川県","相模原":"神奈川県","相模大野":"神奈川県","大和市":"神奈川県","鶴ヶ峰":"神奈川県","鶴見":"神奈川県","湯河原":"神奈川県","藤沢":"神奈川県","平塚":"神奈川県",
+  "佐渡":"新潟県","三条":"新潟県","女池":"新潟県","松崎":"新潟県","上越":"新潟県","新潟":"新潟県","新発田":"新潟県","長岡":"新潟県","槇尾":"新潟県",
+  "魚津":"富山県","高岡":"富山県","富山":"富山県",
+  "かほく":"石川県","金沢":"石川県","小松":"石川県","松任":"石川県","白山":"石川県","野々市":"石川県",
+  "福井":"福井県",
+  "甲府":"山梨県","石和":"山梨県","竜王":"山梨県",
+  "塩尻":"長野県","飯田":"長野県","佐久":"長野県","松本":"長野県","諏訪":"長野県","長野":"長野県","上田":"長野県",
+  "各務原":"岐阜県","岐阜":"岐阜県","多治見":"岐阜県","大垣":"岐阜県",
+  "伊東":"静岡県","興津":"静岡県","御殿場":"静岡県","三島":"静岡県","沼津":"静岡県","焼津":"静岡県","清水町":"静岡県","静岡":"静岡県","東静岡":"静岡県","藤枝":"静岡県","磐田":"静岡県","浜松":"静岡県","掛川":"静岡県","袋井":"静岡県","下田":"静岡県","富士":"静岡県","富士宮":"静岡県",
+  "安城":"愛知県","一宮":"愛知県","稲沢":"愛知県","浦里":"愛知県","栄":"愛知県","岡崎":"愛知県","刈谷":"愛知県","金山":"愛知県","高針":"愛知県","今池":"愛知県","四軒家":"愛知県","守山":"愛知県","春日井":"愛知県","小牧":"愛知県","浄水":"愛知県","甚目寺":"愛知県","瀬戸":"愛知県","西尾":"愛知県","千種":"愛知県","大須":"愛知県","大府":"愛知県","中川":"愛知県","田原":"愛知県","内田橋":"愛知県","半田":"愛知県","尾張旭":"愛知県","平和が丘":"愛知県","豊橋":"愛知県","豊川":"愛知県","豊田":"愛知県","北名古屋":"愛知県","堀田":"愛知県","名古屋駅":"愛知県","常滑":"愛知県","江南":"愛知県","犬山":"愛知県","東海":"愛知県","知立":"愛知県","日進":"愛知県","長久手":"愛知県","豊明":"愛知県",
+  "いなべ":"三重県","四日市":"三重県","松阪":"三重県","津":"三重県","鈴鹿":"三重県","亀山":"三重県","伊賀":"三重県","桑名":"三重県",
+  "草津":"滋賀県","大津":"滋賀県","彦根":"滋賀県",
+  "宇治":"京都府","京都":"京都府","向日市":"京都府","四条河原町":"京都府","長岡京":"京都府","八幡":"京都府",
+  "茨木":"大阪府","京橋":"大阪府","江坂":"大阪府","高槻":"大阪府","堺":"大阪府","堺東":"大阪府","守口市":"大阪府","十三":"大阪府","松原":"大阪府","寝屋川":"大阪府","心斎橋":"大阪府","吹田":"大阪府","泉ヶ丘":"大阪府","大東":"大阪府","天王寺":"大阪府","東大阪":"大阪府","道頓堀":"大阪府","難波":"大阪府","梅田":"大阪府","八尾":"大阪府","豊中":"大阪府","枚方":"大阪府","箕面":"大阪府","門真":"大阪府",
+  "芦屋":"兵庫県","伊丹":"兵庫県","加古川":"兵庫県","三宮":"兵庫県","三田":"兵庫県","神戸":"兵庫県","西宮":"兵庫県","尼崎":"兵庫県","姫路":"兵庫県","宝塚":"兵庫県","明石":"兵庫県",
+  "奈良":"奈良県",
+  "和歌山":"和歌山県",
+  "鳥取":"鳥取県","米子":"鳥取県",
+  "出雲":"島根県","松江":"島根県",
+  "岡山":"岡山県","倉敷":"岡山県","津山":"岡山県",
+  "呉":"広島県","広島":"広島県","東広島":"広島県","廿日市":"広島県","福山":"広島県",
+  "下関":"山口県","岩国":"山口県","山口":"山口県",
+  "徳島":"徳島県",
+  "丸亀":"香川県","高松":"香川県",
+  "今治":"愛媛県","松山":"愛媛県",
+  "高知":"高知県",
+  "久留米":"福岡県","古賀":"福岡県","宗像":"福岡県","春日":"福岡県","小倉":"福岡県","太宰府":"福岡県","大牟田":"福岡県","大野城":"福岡県","中洲":"福岡県","天神":"福岡県","博多":"福岡県","飯塚":"福岡県","福重":"福岡県","北九州":"福岡県",
+  "佐賀":"佐賀県",
+  "佐世保":"長崎県","時津":"長崎県","長崎":"長崎県",
+  "熊本":"熊本県","合志":"熊本県",
+  "大分":"大分県","中津":"大分県","別府":"大分県",
+  "宮崎":"宮崎県","都城":"宮崎県",
+  "姶良":"鹿児島県","薩摩川内":"鹿児島県","鹿屋":"鹿児島県","鹿児島":"鹿児島県","霧島":"鹿児島県",
+  "浦添":"沖縄県","宜野湾":"沖縄県","那覇":"沖縄県"
+};
 function renderOrigin() {
   const areas = (typeof AREA_ANCHORS !== 'undefined') ? Object.keys(AREA_ANCHORS).sort((x, y) => x.localeCompare(y, 'ja')) : [];
-  const areaList = areas.map(a => { const st = (typeof AREA_ANCHOR_STATIONS !== 'undefined' && AREA_ANCHOR_STATIONS[a]) || ''; return `<button class="area-item" data-action="areaPick" data-key="${esc(a)}" data-search="${esc(a)} ${esc(st)}"><strong>${esc(a)}エリア</strong><small>${st ? `中心：${esc(st)}` : '中心の地点から'}</small></button>`; }).join('');
-  return `${renderHeader('出発地点を選ぶ')}<section><p class="muted">施設の入口を選ぶか、エリアを選ぶか、地図をタップして地点を決めてください。</p><div class="origin-actions">${MANUAL_PRESETS.map(p => `<button class="secondary" data-action="preset" data-key="${esc(p.facility)}">${esc(p.label)}</button>`).join('')}</div>${state.originMessage ? `<p class="origin-message" role="status">${esc(state.originMessage)}</p>` : ''}</section><section class="area-pick"><h2>エリアから選ぶ</h2><p class="muted">エリアを選ぶと、そのエリアの中心の駅（地点）を出発地点にします。距離と徒歩の目安は、中心の駅からの計算になります。</p><input type="search" id="areaFilter" class="area-filter" placeholder="エリア名・駅名で絞り込み" aria-label="エリアを絞り込む"><div class="area-list">${areaList}</div></section><div id="map" class="map origin-map" aria-label="出発地点を選ぶ地図"></div><p class="map-attribution-note">地図：© OpenStreetMap contributors</p>`;
+  const areaButton = a => { const st = (typeof AREA_ANCHOR_STATIONS !== 'undefined' && AREA_ANCHOR_STATIONS[a]) || ''; return `<button class="area-item" data-action="areaPick" data-key="${esc(a)}" data-search="${esc(a)} ${esc(st)}"><strong>${esc(a)}エリア</strong><small>${st ? `中心：${esc(st)}` : '中心の地点から'}</small></button>`; };
+  /* 地方→都道府県にグループ化する（エリアの並び自体は従来どおり五十音順を
+     都道府県の中で維持）。対応表に無いエリアは「その他」に寄せる。 */
+  const byPref = new Map();
+  for (const a of areas) { const p = AREA_PREFECTURE[a] || 'その他'; if (!byPref.has(p)) byPref.set(p, []); byPref.get(p).push(a); }
+  const jumpLinks = [];
+  const regionHtml = [];
+  let rIdx = 0;
+  const regionBlock = (region, prefs) => {
+    const prefHtml = prefs.filter(p => byPref.has(p)).map(p => `<div class="area-pref"><h4 class="area-pref-head">${esc(p)}</h4>${byPref.get(p).map(areaButton).join('')}</div>`).join('');
+    if (!prefHtml) return;
+    const id = `area-region-${rIdx++}`;
+    jumpLinks.push(`<button class="region-chip" data-action="regionJump" data-target="${id}">${esc(region)}</button>`);
+    regionHtml.push(`<div class="area-region" id="${id}"><h3 class="area-region-head">${esc(region)}</h3>${prefHtml}</div>`);
+  };
+  for (const [region, prefs] of AREA_REGIONS) regionBlock(region, prefs);
+  if (byPref.has('その他')) regionBlock('その他', ['その他']);
+  const jumpHtml = jumpLinks.length ? `<nav class="region-jump" id="regionJump" aria-label="地方から探す">${jumpLinks.join('')}</nav>` : '';
+  const areaList = regionHtml.join('');
+  const recentAreas = loadRecentAreas().filter(a => areas.includes(a));
+  const recentHtml = recentAreas.length ? `<div class="recent-areas"><h3>最近使ったエリア</h3><div class="area-list">${recentAreas.map(areaButton).join('')}</div></div>` : '';
+  return `${renderHeader('場所から探す')}${state.originMessage ? `<p class="origin-message pad" role="status">${esc(state.originMessage)}</p>` : ''}<section class="home-routes"><div class="route-actions"><button class="secondary main" data-action="geolocate">📍 現在地で探す</button></div><p class="muted">位置情報はこの端末の中だけで使います。</p></section><section class="area-pick"><h2>エリアから選ぶ</h2><p class="muted">エリアを選ぶと、そのエリアの中心の駅の周辺から探します。</p><input type="search" id="areaFilter" class="area-filter" placeholder="エリア名・駅名で絞り込み" aria-label="エリアを絞り込む">${recentHtml}${jumpHtml}<div class="area-list area-list-grouped">${areaList}</div></section>${facilitySearchHtml()}`;
 }
+
 function card(spot, result) {
   const key = state.intent;
   const important = key === 'rest' ? ['price','indoor','purchaseNo','seating'] : key === 'eat' ? ['seating','eating','outsideFood','price','indoor'] : key === 'diaper' ? ['diaper','male'] : key === 'kids' ? ['kids','price','indoor','age'] : key === 'nursing' ? ['nursing'] : key === 'work' ? ['wifi','power','calls','price'] : key === 'charge' ? ['power','price'] : key === 'storage' ? ['suitcase','icpay'] : ['toilet'];
@@ -405,6 +496,13 @@ function candidateInRange(x) {
   const d = sortDistance(x.s);
   return d === null || d <= state.walkMinutes * 300;
 }
+/* ピン凡例（UIチェックリスト 8-2、決定48パッケージ1）: 結果画面の地図上に、
+   入口ピン／代表点ピンの意味を常設する。ピンの色は判定（A/B/C）で変わるため、
+   凡例の丸は色ではなく大きさと不透明度（入口＝大きく不透明／代表点＝小さく
+   半透明）の違いで示す。文言はポップアップ内の説明（pin-note）と揃えた。 */
+function pinLegendHtml() {
+  return `<div class="pin-legend" aria-label="地図のピンの凡例"><span class="pin-legend-item"><span class="pin-dot pin-dot-entrance" aria-hidden="true"></span>入口の場所が確認済み</span><span class="pin-legend-item"><span class="pin-dot pin-dot-facility" aria-hidden="true"></span>施設の場所（入口は未確認）</span></div>`;
+}
 function renderResults() {
   const i = INTENTS[state.intent], evaluated = candidateView();
   const a = sortCandidates(evaluated.filter(x => x.e.kind === 'A')), b = sortCandidates(evaluated.filter(x => x.e.kind === 'B').filter(candidateInRange), true), c = sortCandidates(evaluated.filter(x => x.e.kind === 'C').filter(candidateInRange), true), noTrusted = !a.length;
@@ -415,10 +513,10 @@ function renderResults() {
   const total = a.length + b.length + c.length;
   const scopeLabel = state.filters.walk === 'off' ? '全エリア' : state.filters.walk === 'prefer' ? `全エリア（徒歩${state.walkMinutes}分を目安）` : `徒歩${state.walkMinutes}分圏内`;
   const intentItems = Object.entries(INTENTS).filter(([id]) => !state.hiddenIntents.has(id)).map(([id, it]) => `<button class="intent-chip${id === state.intent ? ' active' : ''}" data-action="intent" data-id="${id}" aria-pressed="${id === state.intent}">${it.icon} ${esc(it.label)}</button>`).join('');
-  let html = `<header class="top results-top"><button class="icon-btn" data-action="back" aria-label="戻る">←</button><div class="top-controls"><button class="intent-select" data-action="intentMenu" aria-expanded="${intentMenuOpen}" aria-haspopup="true" aria-label="目的を切り替える（現在：${esc(i.label)}）">${i.icon} ${esc(i.label)}<span class="caret" aria-hidden="true">▾</span></button><button class="top-btn" data-action="manualOrigin">地点</button><button class="top-btn" data-action="filter">条件</button></div><div class="intent-menu" id="intentMenu"${intentMenuOpen ? '' : ' hidden'} role="group" aria-label="目的を選ぶ">${intentItems}</div></header><div class="results-stage"><div id="map" class="map results-map" aria-label="周辺Spotの地図"></div><div class="offscreen-guides" id="offscreenGuides"></div><div class="options-bar"><div class="chips-strip">${quickStrip()}${stripChips()}</div></div>${state.origin ? `<button class="locate-btn" data-action="recenter" aria-label="出発地点に戻る" title="出発地点に戻る">◎</button>` : ''}`;
+  let html = `<div class="results-stage"><div id="map" class="map results-map" aria-label="周辺Spotの地図"></div><button class="icon-btn back-float" data-action="back" aria-label="戻る">←</button><div class="offscreen-guides" id="offscreenGuides"></div>${pinLegendHtml()}${state.origin ? `<button class="locate-btn" data-action="recenter" aria-label="中心に戻る" title="中心に戻る">◎</button>` : ''}<div class="bottom-ops"><button class="origin-line" data-action="manualOrigin" aria-label="中心を変える（現在：${esc(centerName())}）">📍 ${esc(centerName())}</button><div class="ops-row"><button class="intent-select" data-action="intentMenu" aria-expanded="${intentMenuOpen}" aria-haspopup="true" aria-label="目的を切り替える（現在：${esc(i.label)}）">${i.icon} ${esc(i.label)}<span class="caret" aria-hidden="true">▾</span></button><button class="top-btn" data-action="filter">条件</button></div><div class="intent-menu" id="intentMenu"${intentMenuOpen ? '' : ' hidden'} role="group" aria-label="目的を選ぶ">${intentItems}</div><div class="options-bar"><div class="chips-strip">${quickStrip()}${stripChips()}</div></div></div>`;
   const wi = a.length <= 3 ? widenInfo(a.length) : null;
   const walkStepper = `<div class="walk-stepper" role="group" aria-label="徒歩の分数を変える"><span class="walk-stepper-label">徒歩</span>${[5, 10, 15].map(n => `<button class="walk-step${n === state.walkMinutes ? ' active' : ''}" data-action="walkSet" data-minutes="${n}" aria-pressed="${n === state.walkMinutes}">${n}分</button>`).join('')}</div>`;
-  html += `<div class="sheet${sheetOpen ? ' open' : ''}" id="resultSheet"><button class="sheet-handle" data-action="toggleSheet" aria-expanded="${sheetOpen}"><span class="grip" aria-hidden="true"></span><span class="sheet-count">${i.icon} ${esc(i.label)}：条件に一致 ${a.length}件／未確認の候補 ${b.length + c.length}件</span><span class="sheet-toggle">${sheetOpen ? '閉じる' : '一覧を広げる'}</span></button><div class="sheet-body" id="sheetBody"><div class="result-head"><div><small>出発：${esc(originLabel())}</small><small class="count-note">「必須」の条件が確認できた場所は「条件に一致」に、確認できていない場所は下の候補に出ます。</small></div>${walkStepper}</div>${wi ? `<div class="options widen-hint"><button class="option" data-action="walkSet" data-minutes="${wi.next}">徒歩${wi.next}分に広げると、条件に一致があと${wi.add}件あります →</button></div>` : ''}`;
+  html += `<div class="sheet${sheetOpen ? ' open' : ''}" id="resultSheet"><button class="sheet-handle" data-action="toggleSheet" aria-expanded="${sheetOpen}"><span class="grip" aria-hidden="true"></span><span class="sheet-count">${i.icon} ${esc(i.label)}：条件に一致 ${a.length}件／未確認の候補 ${b.length + c.length}件</span><span class="sheet-toggle">${sheetOpen ? '閉じる' : '一覧を広げる'}</span></button><div class="sheet-body" id="sheetBody"><div class="result-head"><div><small>📍 ${esc(centerName())}</small><small class="count-note">「必須」の条件が確認できた場所は「条件に一致」に、確認できていない場所は下の候補に出ます。</small><small class="sort-note">並び順：「条件に一致」は必須の条件に多く合う順（同じ場合は近い順）、候補は近い順</small></div>${walkStepper}</div>${wi ? `<div class="options widen-hint"><button class="option" data-action="walkSet" data-minutes="${wi.next}">徒歩${wi.next}分に広げると、条件に一致があと${wi.add}件あります →</button></div>` : ''}`;
   if (!total) html += `<section class="zero"><h2>条件に一致する場所は見つかりませんでした。</h2><p>条件を緩めるか、リセットして探し直してください。</p>${relaxOptions()}<div class="options"><button class="option" data-action="resetFilters">条件をリセットする →</button></div></section>`;
   else {
     if (noTrusted) html += `<section class="zero"><h2>条件に一致する場所は見つかりませんでした。</h2><p>未確認の候補は別に表示します。条件を広げる場合は、変更内容を選んでください。</p>${relaxOptions()}</section>`;
@@ -569,9 +667,9 @@ let originMarker = null;
 function drawMapOverlays() {
   if (!mapInstance) return;
   const L = window.L;
-  if (state.origin) originMarker = L.circleMarker([state.origin.lat,state.origin.lon],{radius:7,color:'#1a4a90',fillColor:'#4c85d0',fillOpacity:1}).addTo(mapInstance).bindPopup('出発地点');
+  if (state.origin) originMarker = L.circleMarker([state.origin.lat,state.origin.lon],{radius:7,color:'#1a4a90',fillColor:'#4c85d0',fillOpacity:1}).addTo(mapInstance).bindPopup(esc(centerName()));
   if (state.screen === 'origin') {
-    mapInstance.on('click', ev => { const c=ev.latlng; stopGpsWatch(); invalidatePendingGpsRequest(); state.origin={kind:'map_tap',lat:c.lat,lon:c.lng,label:'地図で選んだ地点',selectedAt:new Date().toISOString()}; state.originMessage='地図上の地点を出発地点に設定しました。'; if (!proceedPendingIntent()) back(); });
+    mapInstance.on('click', ev => { const c=ev.latlng; stopGpsWatch(); invalidatePendingGpsRequest(); state.origin={kind:'map_tap',lat:c.lat,lon:c.lng,label:'地図で選んだ地点',selectedAt:new Date().toISOString()}; saveOrigin(); state.originMessage='地図上の地点を出発地点に設定しました。'; if (!proceedPendingIntent()) back(); });
     return;
   }
   const grouped = new Map();
@@ -581,6 +679,11 @@ function drawMapOverlays() {
     if (!at) continue;
     const color=items.some(x=>x.e.kind==='A')?'#1f6d58':items.some(x=>x.e.kind==='B')?'#a76617':'#546ba1';
     const spotsHtml=items.map(x=>`<button class="map-spot" data-action="detail" data-id="${esc(x.s.id)}">${esc(x.s.name)} · ${x.e.kind==='A'?'条件に一致':x.e.kind==='B'?'一部未確認':'条件を広げると候補'}（タップで詳細）</button>`).join('');
+    /* タップ当たり範囲（UIチェックリスト A1-3、決定48パッケージ1）: 見た目のピンの
+       下に透明な大きい円を当たり判定専用に敷き、入口ピンで直径60px・代表点で
+       52pxまで広げる。見た目（ピンの大きさ・色・不透明度）は変えない。 */
+    const hitMarker = L.circleMarker([at.lat,at.lon],{radius:ent?30:26,stroke:false,fillColor:color,fillOpacity:0}).addTo(mapInstance);
+    facilityHitMarkers.set(facility,hitMarker);
     const marker=ent
       ? L.circleMarker([at.lat,at.lon],{radius:16,color,fillColor:color,fillOpacity:.88,weight:3}).addTo(mapInstance)
       : L.circleMarker([at.lat,at.lon],{radius:12,color,fillColor:color,fillOpacity:.55,weight:2.5}).addTo(mapInstance);
@@ -589,7 +692,7 @@ function drawMapOverlays() {
       : `<strong>${esc(facility)}</strong><br><span class="pin-note">施設の場所（入口は未確認）</span><br><span class="pin-note">入口の正確な位置は公式情報で確認できていません</span><br>${spotsHtml}`);
     facilityMarkers.set(facility,marker);
     markerBaseStyles.set(facility, ent ? { radius: 16, weight: 3, fillOpacity: .88 } : { radius: 12, weight: 2.5, fillOpacity: .55 });
-    if (marker.on) marker.on('click', () => {
+    const onPinClick = () => {
       selectFacilityMarker(facility);
       const first = items.map(x => x.s.id).find(id => document.getElementById(`card-${id}`));
       if (first) { highlightCard(first, true); return; }
@@ -608,7 +711,12 @@ function drawMapOverlays() {
         const shown = items.map(x => x.s.id).find(id => document.getElementById(`card-${id}`));
         if (shown) highlightCard(shown, true);
       }, 0);
-    });
+    };
+    if (marker.on) marker.on('click', onPinClick);
+    /* 当たり判定の円をタップした場合も、見た目のピンをタップした場合と同じ
+       動き（選択＋カードのハイライト）にし、あわせて見た目のピンのポップアップ
+       を開く（当たり判定の円自体にはポップアップを持たせない）。 */
+    if (hitMarker.on) hitMarker.on('click', () => { onPinClick(); if (marker.openPopup) marker.openPopup(); });
   }
   guideTargets = [];
   const seenFac = new Set();
@@ -624,7 +732,8 @@ function refreshMapOverlays() {
   if (!mapInstance) return;
   if (originMarker) { try { mapInstance.removeLayer(originMarker); } catch (e) {} originMarker = null; }
   for (const m of facilityMarkers.values()) { try { mapInstance.removeLayer(m); } catch (e) {} }
-  facilityMarkers.clear(); markerBaseStyles.clear(); guideTargets = [];
+  for (const m of facilityHitMarkers.values()) { try { mapInstance.removeLayer(m); } catch (e) {} }
+  facilityMarkers.clear(); facilityHitMarkers.clear(); markerBaseStyles.clear(); guideTargets = [];
   drawMapOverlays();
 }
 function announceScreen() {
@@ -649,6 +758,11 @@ function showToast(message) {
   showToast._timer = setTimeout(() => { if (t.parentNode) t.parentNode.removeChild(t); }, 1800);
 }
 render = function () {
+  // 起動できた印（決定5の受け皿の表示条件）: 検索画面が描画できたら印を立て、
+  // 受け皿（#boot-fallback）が既に出ていた場合も隠し直す。受け皿は印が無い
+  // ときだけ出るので、読み込みの遅さで誤って出続けることはない。
+  if (typeof window !== 'undefined') window.__sugumiruBooted = true;
+  if (typeof document !== 'undefined' && typeof document.getElementById === 'function') { const bf = document.getElementById('boot-fallback'); if (bf) bf.hidden = true; }
   // GPS追随の更新（gpsLightRefresh）では、地図本体とシートのスクロール位置を保ったまま描き直す。
   // 地図を毎回作り直すと、読み直しの瞬間に画面が崩れて見えるため（2026-11-29 実地所見への対応）。
   const light = gpsLightRefresh && state.screen === 'results' && !!mapInstance;
@@ -656,7 +770,7 @@ render = function () {
   const savedMapNode = light && typeof document !== 'undefined' && typeof document.getElementById === 'function' ? document.getElementById('map') : null;
   const sheetBefore = light && typeof document !== 'undefined' && typeof document.getElementById === 'function' ? document.getElementById('sheetBody') : null;
   const savedScroll = sheetBefore && typeof sheetBefore.scrollTop === 'number' ? sheetBefore.scrollTop : null;
-  if (mapInstance && !light) { mapInstance.remove(); mapInstance=null; facilityMarkers.clear(); markerBaseStyles.clear(); guideTargets = []; }
+  if (mapInstance && !light) { mapInstance.remove(); mapInstance=null; facilityMarkers.clear(); facilityHitMarkers.clear(); markerBaseStyles.clear(); guideTargets = []; }
   if (state.screen === 'settings') { app.innerHTML=renderSettings(); window.scrollTo(0,0); }
   else if (state.screen === 'origin' || state.screen === 'route') { app.innerHTML=state.screen==='origin'?renderOrigin():renderRoute(); window.scrollTo(0,0); }
   else wp8Render();
@@ -670,7 +784,7 @@ render = function () {
     refreshMapOverlays();
     if (mapInstance && typeof mapInstance.invalidateSize === 'function') mapInstance.invalidateSize();
   } else if (state.screen === 'origin' || state.screen === 'results') {
-    if (mapInstance) { try { mapInstance.remove(); } catch (e) {} mapInstance=null; facilityMarkers.clear(); markerBaseStyles.clear(); guideTargets = []; }
+    if (mapInstance) { try { mapInstance.remove(); } catch (e) {} mapInstance=null; facilityMarkers.clear(); facilityHitMarkers.clear(); markerBaseStyles.clear(); guideTargets = []; }
     initMap();
   }
   if (state.screen === 'results') { attachSheet(); pinResultsScroll(); }
@@ -718,7 +832,7 @@ function startGpsWatch() {
     // 間引きで見送った場合は gpsRenderedOrigin を更新しないので、次の更新で再判定される）
     if (moved >= 10 && state.screen === 'results') {
       const now = Date.now();
-      if (now - gpsLastRerenderAt >= 3000) { gpsLastRerenderAt = now; gpsRenderedOrigin = { lat: latitude, lon: longitude }; gpsLightRefresh = true; render(); }
+      if (now - gpsLastRerenderAt >= 3000) { gpsLastRerenderAt = now; gpsRenderedOrigin = { lat: latitude, lon: longitude }; saveOrigin(); gpsLightRefresh = true; render(); }
     } else if (state.screen !== 'results') {
       // 結果画面でない間は基準を最新に追随させる（結果画面では再描画した時だけ基準を進める）
       gpsRenderedOrigin = { lat: latitude, lon: longitude };
@@ -728,41 +842,113 @@ function startGpsWatch() {
 }
 function useGeolocation() {
   state.originMessage='現在地を取得しています…'; render();
-  if (!navigator.geolocation) { state.originMessage='このブラウザでは現在地を取得できません。場所を選んでください。'; enter('origin'); return; }
+  if (!navigator.geolocation) { state.originMessage='このブラウザでは現在地を取得できませんでした。エリアを選ぶと、その周辺から探せます。'; enter('origin'); return; }
   const mySeq = ++gpsRequestSeq;
   navigator.geolocation.getCurrentPosition(pos => {
     if (mySeq !== gpsRequestSeq) return; // 取得中に別の出発地点が選ばれたら、この結果は使わない
     const {latitude,longitude,accuracy}=pos.coords;
-    if (!Number.isFinite(latitude)||!Number.isFinite(longitude)||!Number.isFinite(accuracy)||accuracy>200) { state.originMessage='現在地の精度が低いため、場所を選んでください。'; enter('origin'); return; }
-    state.origin={kind:'gps',lat:latitude,lon:longitude,accuracyM:accuracy,label:`現在地（精度約${Math.round(accuracy)}m）`,selectedAt:new Date().toISOString()};
+    if (!Number.isFinite(latitude)||!Number.isFinite(longitude)||!Number.isFinite(accuracy)||accuracy>200) { state.originMessage='現在地の精度が低く、中心にできませんでした。エリアを選ぶと、その周辺から探せます。'; enter('origin'); return; }
+    state.origin={kind:'gps',lat:latitude,lon:longitude,accuracyM:accuracy,label:`現在地（精度約${Math.round(accuracy)}m）`,selectedAt:new Date().toISOString()}; saveOrigin();
     gpsRenderedOrigin = { lat: latitude, lon: longitude };
     const following = startGpsWatch();
-    state.originMessage=following?'現在地を出発地点に設定しました。移動すると自動で更新されます。':'現在地を出発地点に設定しました。'; if (!proceedPendingIntent()) render();
-  }, () => { if (mySeq !== gpsRequestSeq) return; state.originMessage='現在地を取得できませんでした。場所を選んでください。'; enter('origin'); }, {enableHighAccuracy:false,timeout:8000,maximumAge:0});
+    state.originMessage=following?'現在地を中心に設定しました。移動すると自動で更新されます。':'現在地を中心に設定しました。'; if (!proceedPendingIntent()) { if (state.screen === 'origin') back(); else render(); }
+  }, () => { if (mySeq !== gpsRequestSeq) return; state.originMessage='現在地を取得できませんでした（位置情報が許可されていないか、電波の届きにくい場所の可能性があります）。エリアを選ぶと、その周辺から探せます。'; enter('origin'); }, {enableHighAccuracy:false,timeout:8000,maximumAge:0});
 }
 app.addEventListener('click', ev => {
   const sbtn = ev.target.closest('[data-action="settings"],[data-action="toggleIntent"]');
   if (sbtn) { const sa=sbtn.dataset.action; if (sa==='settings') return enter('settings'); if (sa==='toggleIntent') { const id=sbtn.dataset.id; if (state.hiddenIntents.has(id)) state.hiddenIntents.delete(id); else { if (Object.keys(INTENTS).filter(x=>!state.hiddenIntents.has(x)).length<=1) return; state.hiddenIntents.add(id); } saveHiddenIntents(); return render(); } }
   const btn=ev.target.closest('[data-action]'); if (!btn) return;
   const {action:a,id,key}=btn.dataset;
-  if (a==='intent' && state.screen==='home' && !state.origin) { ev.stopImmediatePropagation(); pendingIntent = id; state.originMessage=''; render(); return; }
+  if (a==='intent' && state.screen==='home' && !state.origin) { ev.stopImmediatePropagation(); pendingIntent = id; state.originMessage=`「${INTENTS[id].label}」で探します。中心にする場所を選んでください（選ぶのは最初だけです）。`; enter('origin'); return; }
   if (a==='originPromptCancel') { ev.stopImmediatePropagation(); const backTo = pendingIntent; pendingIntent = null; render(); if (backTo && typeof document !== 'undefined' && typeof document.querySelector === 'function') { const b = document.querySelector(`button.intent[data-id="${backTo}"]`); if (b && typeof b.focus === 'function') b.focus(); } return; }
   if (a==='detail' && state.screen==='results') { const b=document.getElementById('sheetBody'); if (b && typeof b.scrollTop==='number') { state.resultsView = Object.assign(state.resultsView || {}, { intent: state.intent, scroll: b.scrollTop, sig: resultsScrollSig() }); } return; }
-  if (!['geolocate','manualOrigin','preset','areaPick','selectCard','focusMap','goUse','usageConfirm','toggleSheet','resetFilters','intentMenu','recenter','showMore','walkSet'].includes(a)) return;
+  if (!['geolocate','manualOrigin','preset','areaPick','selectCard','focusMap','goUse','usageConfirm','toggleSheet','resetFilters','intentMenu','recenter','showMore','walkSet','facilityPick'].includes(a)) return;
   ev.stopImmediatePropagation();
   if (a==='walkSet') { const n = Number(btn.dataset.minutes); if ([5, 10, 15].includes(n)) state.walkMinutes = n; return render(); }
   if (a==='showMore') { const caps = sectionCaps(); const sec = btn.dataset.section; if (caps[sec]) caps[sec] += SECTION_CAP; return render(); }
   if (a==='intentMenu') { intentMenuOpen = !intentMenuOpen; const menu = document.getElementById('intentMenu'); if (menu) { menu.hidden = !intentMenuOpen; btn.setAttribute('aria-expanded', String(intentMenuOpen)); } return; }
   if (a==='toggleSheet') { if (suppressSheetClick) return; sheetOpen=!sheetOpen; const sheet=document.getElementById('resultSheet'); if (sheet) { sheet.classList.toggle('open',sheetOpen); btn.setAttribute('aria-expanded',String(sheetOpen)); const label=btn.querySelector('.sheet-toggle'); if (label) label.textContent=sheetOpen?'閉じる':'一覧を広げる'; } return; }
   if (a==='resetFilters') { state.filters=Object.fromEntries(Object.keys(CONDS).map(k=>[k,'off'])); state.priceMode='includePaid'; state.relaxed=new Set(); return render(); }
-  if (a==='recenter') { if (mapInstance && state.origin) { mapInstance.setView([state.origin.lat, state.origin.lon], Math.max(mapInstance.getZoom(), 15)); showToast('出発地点に戻りました'); } return; }
+  if (a==='recenter') { if (mapInstance && state.origin) { mapInstance.setView([state.origin.lat, state.origin.lon], Math.max(mapInstance.getZoom(), 15)); showToast('中心に戻りました'); } return; }
+  if (a==='facilityPick') { const at=(typeof FACILITY_ENTRANCES!=='undefined'&&FACILITY_ENTRANCES[key])||(typeof FACILITY_POINTS!=='undefined'&&FACILITY_POINTS[key]); if (!at) return; stopGpsWatch(); invalidatePendingGpsRequest(); state.origin={kind:'facility',name:key,lat:at.lat,lon:at.lon,label:key,selectedAt:new Date().toISOString()}; saveOrigin(); state.originMessage=''; if (proceedPendingIntent()) return; if (state.screen==='results') return render(); if (state.screen==='home') { state.originMessage=`${key}を中心に設定しました。用途を選ぶと、その周辺のスポットが出ます。`; return render(); } return back(); }
   if (a==='geolocate') return useGeolocation();
   if (a==='manualOrigin') return enter('origin');
-  if (a==='preset') { const at=FACILITY_ENTRANCES[key]; if (!at) return; stopGpsWatch(); invalidatePendingGpsRequest(); state.origin={kind:'preset',lat:at.lat,lon:at.lon,label:MANUAL_PRESETS.find(p=>p.facility===key)?.label||key,selectedAt:new Date().toISOString()}; state.originMessage='出発地点を設定しました。'; if (!proceedPendingIntent()) back(); return; }
-  if (a==='areaPick') { const at=(typeof AREA_ANCHORS!=='undefined')?AREA_ANCHORS[key]:null; if (!at) return; stopGpsWatch(); invalidatePendingGpsRequest(); state.origin={kind:'area',lat:at.lat,lon:at.lon,label:areaOriginLabel(key),selectedAt:new Date().toISOString()}; state.originMessage='出発地点を設定しました。'; if (!proceedPendingIntent()) back(); return; }
+  if (a==='preset') { const at=FACILITY_ENTRANCES[key]; if (!at) return; stopGpsWatch(); invalidatePendingGpsRequest(); state.origin={kind:'preset',lat:at.lat,lon:at.lon,label:MANUAL_PRESETS.find(p=>p.facility===key)?.label||key,selectedAt:new Date().toISOString()}; saveOrigin(); state.originMessage='中心を設定しました。'; if (!proceedPendingIntent()) back(); return; }
+  if (a==='areaPick') { const at=(typeof AREA_ANCHORS!=='undefined')?AREA_ANCHORS[key]:null; if (!at) return; stopGpsWatch(); invalidatePendingGpsRequest(); state.origin={kind:'area',name:key,lat:at.lat,lon:at.lon,label:areaOriginLabel(key),selectedAt:new Date().toISOString()}; saveOrigin(); recordRecentArea(key); state.originMessage='中心を設定しました。'; if (!proceedPendingIntent()) back(); return; }
   if (a==='selectCard') { highlightCard(id, true); const spot=SPOTS.find(s=>s.id===id); if (spot) selectFacilityMarker(spot.facility); return; }
   if (a==='focusMap') { const spot=SPOTS.find(s=>s.id===id), marker=spot&&facilityMarkers.get(spot.facility); highlightCard(id, false); if (spot) selectFacilityMarker(spot.facility); if (marker&&mapInstance) { marker.openPopup(); mapInstance.panTo(marker.getLatLng()); document.getElementById('map').scrollIntoView({behavior:'smooth',block:'center'}); } return; }
   if (a==='goUse') return enter('route');
   if (a==='usageConfirm') { state.confirmation=null; return enter('confirm'); }
 }, true);
+/* 再訪時は前回の中心を復元する（6-2）。保存が無い・壊れている場合は従来どおり
+   未設定から始める。 */
+if (!state.origin) { const savedOrigin = loadSavedOrigin(); if (savedOrigin) state.origin = savedOrigin; }
 render();
+
+/* ===== 入り口まわり（決定55・56・57＋決定58・59・60、UIパッケージ1.5）ここから =====
+   中心は裏側の仕組みとし、表には「出発地点」という言葉も設定手順も出さない。
+   入り口は用途グリッド（主役）と施設名検索（補助）だけに一本化し（決定60）、
+   「現在地で探す／エリアで探す」の単独ボタンは置かない。場所の選択は、用途を
+   押した後の段（決定59）に集約される。施設名検索で施設を選んだ場合は、その
+   施設が中心になるだけで、用途はグリッドで選ぶ。既定用途の仮置き（前回の
+   用途、無ければ「休みたい」）は置かない（前回の用途の記録だけは残す）。 */
+function saveLastIntent(id) { try { localStorage.setItem('yasumiru.lastIntent', id); } catch (e) {} }
+/* 中心名の表示ルール: 引ける場合だけ出す。エリアはエリア名、現在地は
+   「現在地周辺」（復元した前回の現在地はその旨を出す）、施設は施設名。 */
+function centerName() {
+  const o = state.origin; if (!o) return '中心は未設定';
+  if (o.kind === 'gps') return o.restored ? '前回の現在地' : '現在地周辺';
+  if (o.kind === 'area') { let n = o.name || o.label || ''; n = n.replace(/（中心：.*）$/, '').replace(/エリア$/, ''); return n || 'エリア'; }
+  if (o.kind === 'facility' || o.kind === 'preset') return o.name || o.label || '施設';
+  return o.label || '中心';
+}
+function facilitySearchHtml() {
+  return `<section class="facility-search"><h2>施設名で探す</h2><p class="muted">行きたい施設が決まっている人向けです。施設名を入れると、その施設を中心に周辺を探せます。</p><input type="search" id="facilitySearch" class="facility-search-input" placeholder="施設名を入力（例：イオンモール）" aria-label="施設名で探す"><div class="facility-candidates" id="facilityCandidates"></div></section>`;
+}
+/* 施設名検索: 実データ（SPOTS）から施設の一覧を作り、名前の一部で候補を出す。
+   候補には施設名＋エリア名を併記する。中心にできるのは、入口か代表点の
+   座標がある施設だけ（座標が無い施設は候補に出さない）。 */
+let facilityIndexCache = null;
+function facilityIndex() {
+  if (facilityIndexCache) return facilityIndexCache;
+  const m = new Map();
+  for (const s of SPOTS) {
+    if (!s.facility) continue;
+    let e = m.get(s.facility);
+    if (!e) { e = { facility: s.facility, areas: new Set(), names: new Set() }; m.set(s.facility, e); }
+    if (s.area) e.areas.add(s.area);
+    if (s.name) e.names.add(s.name);
+  }
+  facilityIndexCache = [...m.values()].filter(e => (typeof FACILITY_ENTRANCES !== 'undefined' && FACILITY_ENTRANCES[e.facility]) || (typeof FACILITY_POINTS !== 'undefined' && FACILITY_POINTS[e.facility]));
+  return facilityIndexCache;
+}
+function facilityCandidates(q) {
+  q = String(q || '').trim(); if (!q) return [];
+  const out = [];
+  for (const e of facilityIndex()) {
+    if (e.facility.includes(q) || [...e.names].some(n => n.includes(q))) { out.push(e); if (out.length >= 8) break; }
+  }
+  return out;
+}
+if (typeof document !== 'undefined' && document.addEventListener) {
+  document.addEventListener('input', ev => {
+    if (ev.target && ev.target.id === 'facilitySearch') {
+      const box = document.getElementById('facilityCandidates'); if (!box) return;
+      const list = facilityCandidates(ev.target.value);
+      box.innerHTML = list.length
+        ? list.map(e => `<button class="facility-candidate" data-action="facilityPick" data-key="${esc(e.facility)}"><strong>${esc(e.facility)}</strong><small>${esc([...e.areas].map(a => a + 'エリア').join('、'))}</small></button>`).join('')
+        : (ev.target.value.trim() ? '<p class="muted facility-none">見つかりませんでした。名称の一部でも探せます。</p>' : '');
+    }
+  });
+}
+/* 地方ジャンプ: エリア選択の地方チップを押すと、その地方の見出しまで
+   スクロールする（長い一覧をスクロールし切らなくても届くように）。 */
+if (typeof document !== 'undefined' && document.addEventListener) {
+  document.addEventListener('click', ev => {
+    const b = ev.target && ev.target.closest && ev.target.closest('[data-action="regionJump"]');
+    if (!b) return;
+    const el = document.getElementById(b.dataset.target);
+    if (el) el.scrollIntoView({ behavior: 'auto', block: 'start' });
+  });
+}
+/* ===== 入り口まわり ここまで ===== */
