@@ -54,10 +54,12 @@ if (typeof document !== 'undefined' && document.addEventListener) {
 }
 function resultsScrollSig() {
   // スクロール位置の復元が「いつの結果一覧のものか」を判定する署名。目的・条件・徒歩・料金・
-  // 出発地点のどれかが変わったら別の一覧なので、古い位置は復元しない（2026-11-28 シナリオ
-  // テスト第1弾の指摘：前の目的のスクロール位置が次の目的の一覧に残って見えた）。
+  // 出発地点・並び替えのどれかが変わったら別の一覧なので、古い位置は復元しない（2026-11-28
+  // シナリオテスト第1弾の指摘：前の目的のスクロール位置が次の目的の一覧に残って見えた。
+  // 並び替えは2026-12-03 レビュー指摘で追加：並びが変わると表示件数も先頭から見直すため、
+  // 切り替え前のスクロール位置を復元し続けると別の並びの途中に取り残される）。
   const o = state.origin;
-  return JSON.stringify({ i: state.intent, f: state.filters, w: state.walkMinutes, p: state.priceMode, r: [...state.relaxed].sort(), o: o ? [o.kind, o.lat, o.lon] : null });
+  return JSON.stringify({ i: state.intent, f: state.filters, w: state.walkMinutes, p: state.priceMode, r: [...state.relaxed].sort(), o: o ? [o.kind, o.lat, o.lon] : null, m: state.sortMode });
 }
 function originKey() {
   // 地図位置の復元が「いつの中心のものか」を判定するキー（resultsScrollSig の中心部分と同じ考え方）。
@@ -331,12 +333,24 @@ function preferYesCount(spot) {
   }
   return n;
 }
+/* 並び替え（UIチェックリスト 2-3、決定48パッケージ2）: 既定は「おすすめ順」
+   （従来の並び）。「近い順」は区分の中で距離だけを見る。選択は端末内
+   （localStorage）にだけ保存し、次に開いたときも前回の並びを維持する
+   （2026-12-03 本人決定。当初は保存しない形で実装し、同日の決定で変更）。 */
+function loadSortMode(){ try{ const v=localStorage.getItem('yasumiru.sortMode'); return v==='distance'||v==='recommended' ? v : 'recommended'; }catch(e){ return 'recommended'; } }
+function saveSortMode(){ try{ localStorage.setItem('yasumiru.sortMode', state.sortMode); }catch(e){} }
+if (!state.sortMode) state.sortMode = loadSortMode();
 function sortCandidates(list, mustDiscount) {
   // 2026-11-16 本人指示: 「できれば」に該当する候補を上位に表示する。ただし遠方の候補が近くの候補を
   // 追い越さないよう、一致1件あたり250m分の距離割引として並び替え専用の距離にだけ反映する（2026-11-08の並び順指示と両立させる）。
   // 2026-11-28 追加（シナリオテストの指摘）: 「条件に一致」以外の候補セクションでは、必須の該当数だけで
   // 並べると数km先の場所が近くの場所より上に来てしまうため、必須の該当数も1件あたり250mの距離割引に
   // 換算して距離優先で並べる。一致セクション（A）の並び順は従来どおり（必須の該当数が多い順→近い順）。
+  if (state.sortMode === 'distance') {
+    const dec = list.map(x => ({ x, m: mustYesCount(x.s), d: sortDistance(x.s) }));
+    dec.sort((p, q) => ((p.d === null ? Infinity : p.d) - (q.d === null ? Infinity : q.d)) || (q.m - p.m));
+    return dec.map(y => y.x);
+  }
   const decorated = list.map(x => { const d = sortDistance(x.s); return {x, m: mustYesCount(x.s), d: d === null ? null : Math.max(0, d - 250 * preferYesCount(x.s) - (mustDiscount ? 250 * mustYesCount(x.s) : 0))}; });
   if (mustDiscount) decorated.sort((p, q) => ((p.d === null ? Infinity : p.d) - (q.d === null ? Infinity : q.d)) || (q.m - p.m));
   else decorated.sort((p, q) => (q.m - p.m) || ((p.d === null ? Infinity : p.d) - (q.d === null ? Infinity : q.d)));
@@ -393,7 +407,7 @@ const AREA_PREFECTURE = {
   "甲府":"山梨県","石和":"山梨県","竜王":"山梨県",
   "塩尻":"長野県","飯田":"長野県","佐久":"長野県","松本":"長野県","諏訪":"長野県","長野":"長野県","上田":"長野県",
   "各務原":"岐阜県","岐阜":"岐阜県","多治見":"岐阜県","大垣":"岐阜県",
-  "伊東":"静岡県","興津":"静岡県","御殿場":"静岡県","三島":"静岡県","沼津":"静岡県","焼津":"静岡県","清水町":"静岡県","静岡":"静岡県","東静岡":"静岡県","藤枝":"静岡県","磐田":"静岡県","浜松":"静岡県","掛川":"静岡県","袋井":"静岡県","下田":"静岡県","裾野":"静岡県","富士":"静岡県","富士宮":"静岡県",
+  "伊東":"静岡県","興津":"静岡県","御殿場":"静岡県","三島":"静岡県","沼津":"静岡県","焼津":"静岡県","清水町":"静岡県","静岡":"静岡県","東静岡":"静岡県","藤枝":"静岡県","磐田":"静岡県","浜松":"静岡県","掛川":"静岡県","袋井":"静岡県","下田":"静岡県","裾野":"静岡県","湖西":"静岡県","伊豆":"静岡県","御前崎":"静岡県","菊川":"静岡県","伊豆の国":"静岡県","牧之原":"静岡県","富士":"静岡県","富士宮":"静岡県",
   "安城":"愛知県","一宮":"愛知県","稲沢":"愛知県","浦里":"愛知県","栄":"愛知県","岡崎":"愛知県","刈谷":"愛知県","金山":"愛知県","高針":"愛知県","今池":"愛知県","四軒家":"愛知県","守山":"愛知県","春日井":"愛知県","小牧":"愛知県","浄水":"愛知県","甚目寺":"愛知県","瀬戸":"愛知県","西尾":"愛知県","千種":"愛知県","大須":"愛知県","大府":"愛知県","中川":"愛知県","田原":"愛知県","内田橋":"愛知県","半田":"愛知県","尾張旭":"愛知県","平和が丘":"愛知県","豊橋":"愛知県","豊川":"愛知県","豊田":"愛知県","北名古屋":"愛知県","堀田":"愛知県","名古屋駅":"愛知県","常滑":"愛知県","江南":"愛知県","犬山":"愛知県","東海":"愛知県","知立":"愛知県","日進":"愛知県","長久手":"愛知県","豊明":"愛知県",
   "いなべ":"三重県","四日市":"三重県","松阪":"三重県","津":"三重県","鈴鹿":"三重県","亀山":"三重県","伊賀":"三重県","桑名":"三重県",
   "草津":"滋賀県","大津":"滋賀県","彦根":"滋賀県",
@@ -470,7 +484,7 @@ const SECTION_CAP = 100;
    SECTION_CAP 件ずつ広げる。 */
 const INITIAL_CAP = 8;
 function sectionCaps() {
-  const sig = JSON.stringify([state.intent, state.filters, state.walkMinutes, [...state.relaxed].sort(), state.origin ? [state.origin.lat.toFixed(5), state.origin.lon.toFixed(5)] : null]);
+  const sig = JSON.stringify([state.intent, state.filters, state.walkMinutes, [...state.relaxed].sort(), state.origin ? [state.origin.lat.toFixed(5), state.origin.lon.toFixed(5)] : null, state.sortMode]);
   if (state._capSig !== sig) { state._capSig = sig; state._caps = { a: INITIAL_CAP, b: INITIAL_CAP, c: INITIAL_CAP }; }
   return state._caps;
 }
@@ -522,7 +536,8 @@ function renderResults() {
   let html = `<div class="results-stage"><div id="map" class="map results-map" aria-label="周辺Spotの地図"></div><button class="icon-btn back-float" data-action="back" aria-label="戻る">←</button><div class="offscreen-guides" id="offscreenGuides"></div>${pinLegendHtml()}${state.origin ? `<button class="locate-btn" data-action="recenter" aria-label="${esc(centerName())}に戻る" title="${esc(centerName())}に戻る">◎</button>` : ''}<div class="bottom-ops"><button class="origin-line" data-action="manualOrigin" aria-label="中心を変える（現在：${esc(centerName())}）">📍 ${esc(centerName())}</button><div class="ops-row"><button class="intent-select" data-action="intentMenu" aria-expanded="${intentMenuOpen}" aria-haspopup="true" aria-label="目的を切り替える（現在：${esc(i.label)}）">${i.icon} ${esc(i.label)}<span class="caret" aria-hidden="true">▾</span></button><button class="top-btn" data-action="filter">条件</button></div><div class="intent-menu" id="intentMenu"${intentMenuOpen ? '' : ' hidden'} role="group" aria-label="目的を選ぶ">${intentItems}</div><div class="options-bar"><div class="chips-strip">${quickStrip()}${stripChips()}</div></div></div>`;
   const wi = a.length <= 3 ? widenInfo(a.length) : null;
   const walkStepper = `<div class="walk-stepper" role="group" aria-label="徒歩の分数を変える"><span class="walk-stepper-label">徒歩</span>${[5, 10, 15].map(n => `<button class="walk-step${n === state.walkMinutes ? ' active' : ''}" data-action="walkSet" data-minutes="${n}" aria-pressed="${n === state.walkMinutes}">${n}分</button>`).join('')}</div>`;
-  html += `<div class="sheet${sheetOpen ? ' open' : ''}" id="resultSheet"><button class="sheet-handle" data-action="toggleSheet" aria-expanded="${sheetOpen}"><span class="grip" aria-hidden="true"></span><span class="sheet-count">${i.icon} ${esc(i.label)}：条件に一致 ${a.length}件／未確認の候補 ${b.length + c.length}件</span><span class="sheet-toggle">${sheetOpen ? '閉じる' : '一覧を広げる'}</span></button><div class="sheet-body" id="sheetBody"><div class="result-head"><div><small>📍 ${esc(centerName())}</small><small class="count-note">「必須」の条件が確認できた場所は「条件に一致」に、確認できていない場所は下の候補に出ます。</small><small class="sort-note">並び順：「条件に一致」は必須の条件に多く合う順（同じ場合は近い順）、候補は近い順</small></div>${walkStepper}</div>${wi ? `<div class="options widen-hint"><button class="option" data-action="walkSet" data-minutes="${wi.next}">徒歩${wi.next}分に広げると、条件に一致があと${wi.add}件あります →</button></div>` : ''}`;
+  const sortSwitch = `<div class="sort-switch" role="group" aria-label="並び替え"><span class="walk-stepper-label">並び替え</span>${[['recommended', 'おすすめ順'], ['distance', '近い順']].map(([m, label]) => `<button class="walk-step${state.sortMode === m ? ' active' : ''}" data-action="sortSet" data-mode="${m}" aria-pressed="${state.sortMode === m}">${label}</button>`).join('')}</div>`;
+  html += `<div class="sheet${sheetOpen ? ' open' : ''}" id="resultSheet"><button class="sheet-handle" data-action="toggleSheet" aria-expanded="${sheetOpen}"><span class="grip" aria-hidden="true"></span><span class="sheet-count">${i.icon} ${esc(i.label)}：条件に一致 ${a.length}件／未確認の候補 ${b.length + c.length}件</span><span class="sheet-toggle">${sheetOpen ? '閉じる' : '一覧を広げる'}</span></button><div class="sheet-body" id="sheetBody"><div class="result-head"><div><small>📍 ${esc(centerName())}</small><small class="count-note">「必須」の条件が確認できた場所は「条件に一致」に、確認できていない場所は下の候補に出ます。</small><small class="sort-note">${state.sortMode === 'distance' ? '並び順：「条件に一致」と候補、それぞれの中で中心から近い順に並べています' : '並び順：「条件に一致」は必須の多い順、候補は近い順（必須も換算、同点は必須の多い順）。「できれば」は両区分とも近さに換算'}</small></div>${walkStepper}${sortSwitch}</div>${wi ? `<div class="options widen-hint"><button class="option" data-action="walkSet" data-minutes="${wi.next}">徒歩${wi.next}分に広げると、条件に一致があと${wi.add}件あります →</button></div>` : ''}`;
   if (!total) html += `<section class="zero"><h2>条件に一致する場所は見つかりませんでした。</h2><p>条件を緩めるか、リセットして探し直してください。</p>${relaxOptions()}<div class="options"><button class="option" data-action="resetFilters">条件をリセットする →</button></div></section>`;
   else {
     if (noTrusted) html += `<section class="zero"><h2>条件に一致する場所は見つかりませんでした。</h2><p>未確認の候補は別に表示します。条件を広げる場合は、変更内容を選んでください。</p>${relaxOptions()}</section>`;
@@ -557,7 +572,14 @@ renderDetail = function () {
     if (html.includes(dp)) html = html.replace(dp, dp + '<p class="muted">入口は未確認：入口の正確な位置は公式情報で確認できていないため、距離は施設の場所までの目安です。</p>');
   }
   const titleEnd = `<p>${esc(spot.facility)}</p></div>`;
-  if (html.includes(titleEnd)) html = html.replace(titleEnd, titleEnd + detailSummaryHtml(spot) + detailPhotoHtml(spot) + facilityOthersHtml(spot));
+  if (html.includes(titleEnd)) html = html.replace(titleEnd, titleEnd + detailSummaryHtml(spot) + detailPhotoHtml(spot));
+  /* 「この施設では他にも」は、そのスポット自体の主要情報（場所・利用時間・特徴・
+     アクセス・作業環境ほか）を全て出した後、誤り報告リンクの直前に出す
+     （2026-12-03 本人指示 FIX-20261203＋利用時間の繰り上げ：主要な情報が上。
+     並びは優先度の高い順）。 */
+  const others = facilityOthersHtml(spot);
+  const reportRow = '<section><p class="report-row">';
+  if (others && html.includes(reportRow)) html = html.replace(reportRow, others + reportRow);
   return html;
 };
 /* 同じ施設の別スポット案内（2026-11-30 v69）：詳細を開いた施設に、別の用途で
@@ -868,9 +890,10 @@ app.addEventListener('click', ev => {
   if (a==='intent' && state.screen==='home' && !state.origin) { ev.stopImmediatePropagation(); pendingIntent = id; state.originMessage=`「${INTENTS[id].label}」で探します。中心にする場所を選んでください（選ぶのは最初だけです）。`; enter('origin'); return; }
   if (a==='originPromptCancel') { ev.stopImmediatePropagation(); const backTo = pendingIntent; pendingIntent = null; render(); if (backTo && typeof document !== 'undefined' && typeof document.querySelector === 'function') { const b = document.querySelector(`button.intent[data-id="${backTo}"]`); if (b && typeof b.focus === 'function') b.focus(); } return; }
   if (a==='detail' && state.screen==='results') { const b=document.getElementById('sheetBody'); if (b && typeof b.scrollTop==='number') { state.resultsView = Object.assign(state.resultsView || {}, { intent: state.intent, scroll: b.scrollTop, sig: resultsScrollSig() }); } return; }
-  if (!['geolocate','manualOrigin','preset','areaPick','selectCard','focusMap','goUse','usageConfirm','toggleSheet','resetFilters','intentMenu','recenter','showMore','walkSet','facilityPick'].includes(a)) return;
+  if (!['geolocate','manualOrigin','preset','areaPick','selectCard','focusMap','goUse','usageConfirm','toggleSheet','resetFilters','intentMenu','recenter','showMore','walkSet','facilityPick','sortSet'].includes(a)) return;
   ev.stopImmediatePropagation();
   if (a==='walkSet') { const n = Number(btn.dataset.minutes); if ([5, 10, 15].includes(n)) state.walkMinutes = n; return render(); }
+  if (a==='sortSet') { const m = btn.dataset.mode; if (m==='recommended'||m==='distance') { state.sortMode = m; saveSortMode(); } return render(); }
   if (a==='showMore') { const caps = sectionCaps(); const sec = btn.dataset.section; if (caps[sec]) caps[sec] += SECTION_CAP; return render(); }
   if (a==='intentMenu') { intentMenuOpen = !intentMenuOpen; const menu = document.getElementById('intentMenu'); if (menu) { menu.hidden = !intentMenuOpen; btn.setAttribute('aria-expanded', String(intentMenuOpen)); } return; }
   if (a==='toggleSheet') { if (suppressSheetClick) return; sheetOpen=!sheetOpen; const sheet=document.getElementById('resultSheet'); if (sheet) { sheet.classList.toggle('open',sheetOpen); btn.setAttribute('aria-expanded',String(sheetOpen)); const label=btn.querySelector('.sheet-toggle'); if (label) label.textContent=sheetOpen?'閉じる':'一覧を広げる'; } return; }

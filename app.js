@@ -1,9 +1,9 @@
 const INTENTS = {
-  toilet:{icon:'🚻',label:'トイレに行きたい',sub:'多目的トイレ・おむつ台',conditions:{toilet:'must',diaper:'off',walk:'must'}},
+  toilet:{icon:'🚻',label:'トイレに行きたい',sub:'トイレのある場所',conditions:{toilet:'must',diaper:'off',walk:'must'}},
   rest:{icon:'🪑',label:'休みたい',sub:'座って休める場所',conditions:{price:'must',indoor:'must',purchaseNo:'prefer',seating:'must',walk:'must'}},
   eat:{icon:'🍙',label:'食べたい',sub:'飲食スペース・フードコート',conditions:{seating:'must',eating:'must',outsideFood:'prefer',price:'prefer',indoor:'prefer',walk:'must'}},
   nursing:{icon:'🍼',label:'授乳したい',sub:'授乳室・ベビー休憩室',conditions:{nursing:'must',diaper:'off',male:'off',walk:'must'}},
-  diaper:{icon:'🚼',label:'おむつを替えたい',sub:'交換台のある場所',conditions:{diaper:'must',male:'must',walk:'must'}},
+  diaper:{icon:'🚼',label:'おむつを替えたい',sub:'おむつ交換スペースのある場所',conditions:{diaper:'must',male:'must',walk:'must'}},
   kids:{icon:'🧸',label:'子どもを遊ばせたい',sub:'キッズスペース',conditions:{kids:'must',price:'must',indoor:'must',age:'prefer',walk:'must'}},
   work:{icon:'💻',label:'作業したい',sub:'Wi-Fi・電源のある場所',conditions:{wifi:'prefer',power:'prefer',calls:'off',walk:'must'}},
   charge:{icon:'🔌',label:'充電したい',sub:'電源のある場所',conditions:{power:'must',walk:'must'}},
@@ -170,11 +170,11 @@ function renderDetail(){
   return `${renderHeader('スポットの詳細')}
     <div class="detail-title"><span class="badge state-${e.kind}">${e.kind==='A'?'条件に一致':e.kind==='B'?'一部条件を確認できません':e.kind==='C'?'条件を広げると候補':'条件外'}</span><span class="official-mark">✓ 公式情報のみ</span><h2>${esc(spot.name)}</h2><p>${esc(spot.facility)}</p></div>
     <section><h2>場所</h2><p>${esc(spot.facility)}／${esc(spot.location)}</p>${floorLineHtml(spot)}<p>${esc(spot.walk.label)}（施設入口まで。館内移動は含みません）</p></section>
+    <section><h2>利用時間</h2><p>${esc(spot.hours)}</p></section>
+    ${unknown.length?`<div class="caution">⚠ ${esc(unknown.join('／'))}です。現地でご確認ください。</div>`:''}
     <section><h2>特徴</h2><div class="fact-grid">${(()=>{const seen=new Set();return known.filter(([k,v])=>{const t=factCopy(k,v);if(seen.has(t))return false;seen.add(t);return true;}).map(([k,v])=>factTile(k,v)).join('');})()}${factTile('accessible_toilet',spot.facts.accessible_toilet)}${feeTile}</div></section>
     <section><h2>アクセス</h2>${accessRows}</section>
     ${workSection}${powerSection}${storageSection}${parkingSection}${nursingEquipSection}
-    <section><h2>利用時間</h2><p>${esc(spot.hours)}</p></section>
-    ${unknown.length?`<div class="caution">⚠ ${esc(unknown.join('／'))}です。現地でご確認ください。</div>`:''}
     <section><p class="report-row"><a href="${reportUrl(spot)}" target="_blank" rel="noopener">この情報の誤りを報告する</a></p></section>
     <div class="sticky"><button class="primary" data-action="goUse">ここへ行く</button></div>`;
 }
