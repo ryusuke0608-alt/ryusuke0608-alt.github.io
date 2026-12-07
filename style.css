@@ -201,3 +201,24 @@ button.origin-line{cursor:pointer;font:inherit;text-align:left}
 .privacy{margin:10px 0 6px}
 .sort-switch{display:flex;align-items:center;gap:6px;margin-top:8px}
 .sheet-body .sort-switch{flex:none}
+
+/* ===== W10 会員機能（実装計画 段5、2026-12-07） ===== */
+.fav-row{padding-top:2px;padding-bottom:2px}
+.fav-btn[aria-pressed="true"]{background:var(--teal);border-color:var(--teal);color:#fff}
+.member-form{display:grid;gap:12px;margin:4px 0 12px}
+.member-form label{display:grid;gap:5px;font-size:14px;font-weight:700}
+.member-form input[type="text"],.member-form input[type="email"],.member-form input[type="password"],.member-form select{min-height:48px;border:1px solid #b9c8c2;border-radius:8px;padding:8px 10px;font-size:16px;background:#fff;width:100%;font-weight:400}
+.member-form .consent{display:flex;gap:9px;align-items:flex-start;font-weight:400;font-size:13px;line-height:1.6}
+.member-form .consent input{width:20px;height:20px;flex:none;margin-top:2px}
+.member-captcha{margin:12px 0 4px;min-height:66px}
+.member-actions{display:grid;gap:8px;margin-top:12px}
+.member-actions .primary,.member-actions .secondary{width:100%}
+.member-actions .secondary{min-height:48px}
+.secondary.danger{color:#9b352a;border-color:#e3c1ba}
+.member-list{display:grid;gap:8px}
+.member-spot-row{display:flex;justify-content:space-between;align-items:center;gap:10px;background:#fff;border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+.member-spot-name{min-width:0}
+.member-spot-name strong{display:block;font-size:15px;overflow-wrap:anywhere}
+.member-spot-name span{color:var(--muted);font-size:12px;overflow-wrap:anywhere}
+.member-spot-actions{display:flex;gap:6px;flex:none}
+.member-spot-actions .secondary{min-height:44px;padding:0 12px;font-size:13px}
