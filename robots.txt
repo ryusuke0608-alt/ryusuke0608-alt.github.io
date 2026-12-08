@@ -1,3 +1,91 @@
+# スグミル robots.txt
+# 方針: 検索エンジン（Google・Bing など）は全て許可し、SEO には影響させない。
+# AI の学習・データ収集を目的とするクローラーは拒否を宣言する。
+# ※ robots.txt は「宣言」であり、行儀の良いクローラーは守るが、悪意のある取得者は無視しうる。
+#    技術的な防御ではなく、学習利用への明確な拒否意思の表明として置く。
+
+# --- OpenAI ---
+# GPTBot: 学習用クローラー
+User-agent: GPTBot
+Disallow: /
+
+# OAI-SearchBot: ChatGPT の検索表示用の収集（サイトが ChatGPT の回答に引用されなくなる代償あり）
+User-agent: OAI-SearchBot
+Disallow: /
+
+# ChatGPT-User: ChatGPT 利用者の指示でページを取得するもの
+User-agent: ChatGPT-User
+Disallow: /
+
+# --- Anthropic ---
+User-agent: ClaudeBot
+Disallow: /
+
+User-agent: Claude-User
+Disallow: /
+
+# anthropic-ai: 旧名称
+User-agent: anthropic-ai
+Disallow: /
+
+# --- Common Crawl（多くの AI 学習データの供給元）---
+User-agent: CCBot
+Disallow: /
+
+# --- Google の AI 学習（Google-Extended は学習利用の可否だけを制御し、Google 検索の順位には影響しない）---
+User-agent: Google-Extended
+Disallow: /
+
+# --- ByteDance ---
+User-agent: Bytespider
+Disallow: /
+
+# --- Amazon ---
+User-agent: Amazonbot
+Disallow: /
+
+# --- Apple の AI 学習（Applebot-Extended は学習利用の可否だけを制御し、Apple の検索には影響しない）---
+User-agent: Applebot-Extended
+Disallow: /
+
+# --- Meta ---
+# meta-externalagent: Meta AI の学習用クローラー
+User-agent: meta-externalagent
+Disallow: /
+
+# Meta-ExternalFetcher: Meta AI が利用者の指示でページを取得するもの
+User-agent: Meta-ExternalFetcher
+Disallow: /
+
+# ※ FacebookBot はリンクプレビュー（シェア時の表示）に関わるため許可のままにする。
+#    Meta の学習用収集は上記の meta-externalagent で拒否する。
+
+# --- その他の AI・データ収集 ---
+# PerplexityBot: Perplexity の検索収集（同サービスの回答に引用されなくなる代償あり）
+User-agent: PerplexityBot
+Disallow: /
+
+User-agent: cohere-ai
+Disallow: /
+
+# Diffbot: 商用のデータ抽出サービス
+User-agent: Diffbot
+Disallow: /
+
+# ImagesiftBot: 画像データセット収集
+User-agent: ImagesiftBot
+Disallow: /
+
+# Omgilibot: webz.io のデータ収集
+User-agent: Omgilibot
+Disallow: /
+
+# YouBot: You.com の収集
+User-agent: YouBot
+Disallow: /
+
+# --- それ以外（検索エンジンを含む）は全て許可 ---
 User-agent: *
 Allow: /
+
 Sitemap: https://sugumiru.net/sitemap.xml

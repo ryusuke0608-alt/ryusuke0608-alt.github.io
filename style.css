@@ -210,6 +210,7 @@ button.origin-line{cursor:pointer;font:inherit;text-align:left}
 .member-form input[type="text"],.member-form input[type="email"],.member-form input[type="password"],.member-form select{min-height:48px;border:1px solid #b9c8c2;border-radius:8px;padding:8px 10px;font-size:16px;background:#fff;width:100%;font-weight:400}
 .member-form .consent{display:flex;gap:9px;align-items:flex-start;font-weight:400;font-size:13px;line-height:1.6}
 .member-form .consent input{width:20px;height:20px;flex:none;margin-top:2px}
+.member-form .consent span{white-space:pre-line}
 .member-captcha{margin:12px 0 4px;min-height:66px}
 .member-actions{display:grid;gap:8px;margin-top:12px}
 .member-actions .primary,.member-actions .secondary{width:100%}
