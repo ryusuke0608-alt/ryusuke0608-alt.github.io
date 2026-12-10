@@ -200,6 +200,7 @@ function detailPhotoHtml(spot) { const p = facilityPhoto(spot); if (!p) return '
 function spotSummaryText(spot) {
   const f = spot.facts || {};
   const T = k => f[k] === true;
+  const isDest = typeof isDestCategory === 'function' ? isDestCategory(f.destination_category) : !!f.destination_category;
   const joinNouns = list => list.length <= 1 ? (list[0] || '') : list.slice(0, -1).join('・') + 'と' + list[list.length - 1];
   const floorStr = String(spot.floor ?? '');
   let floorPhrase = '', floorToken = '';
@@ -234,12 +235,26 @@ function spotSummaryText(spot) {
     if (T('elevator_present') && T('step_free')) s = 'エレベーターがあり、段差のない経路で到達できます。';
     else if (T('elevator_present')) s = 'エレベーターがあります。';
     else if (T('step_free')) s = '段差のない経路で到達できます。';
-    if (T('stroller_ok')) s += 'ベビーカーをたたまずに入れます。';
+    if (T('stroller_ok') && !isDest) s += 'ベビーカーをたたまずに入れます。';
     return s;
   };
   const body = [];
   let price = '';
-  if (T('luggage_storage')) {
+  if (isDest) {
+    // 行き先スポット（決定14）: 確認済みの子連れ設備だけを文にする。
+    // 子連れ設備7項目のうち文章化する分はここで扱う（stroller_ok は
+    // アクセス文ではなく行き先分岐の文にする。Codex関門レビュー
+    // 2026-12-11 の中指摘：概要文での扱い漏れ）。
+    const items = [];
+    if (T('nursing_room')) items.push('授乳室');
+    if (T('diaper_table')) items.push('おむつ替え台');
+    if (T('kids_toilet')) items.push('キッズトイレ');
+    if (T('rest_area')) items.push('休憩所');
+    body.push(items.length ? `${joinNouns(items)}が利用できます。` : '子連れ向けの行き先です。');
+    if (T('stroller_rental')) body.push('ベビーカーのレンタルができます。');
+    if (T('stroller_ok')) body.push('ベビーカーをたたまずに入れます。');
+    price = priceSentence();
+  } else if (T('luggage_storage')) {
     const st = f.storage_type;
     body.push(st === 'LOCKER' ? 'コインロッカーが利用できます。'
       : st === 'STAFFED' ? '有人預かりが利用できます。'
@@ -462,7 +477,7 @@ function renderOrigin() {
 
 function card(spot, result) {
   const key = state.intent;
-  const important = key === 'rest' ? ['price','indoor','purchaseNo','seating'] : key === 'eat' ? ['seating','eating','outsideFood','price','indoor'] : key === 'diaper' ? ['diaper','male'] : key === 'kids' ? ['kids','price','indoor','age'] : key === 'nursing' ? ['nursing'] : key === 'work' ? ['wifi','power','calls','price'] : key === 'charge' ? ['power','price'] : key === 'storage' ? ['suitcase','icpay'] : ['toilet'];
+  const important = key === 'rest' ? ['price','indoor','purchaseNo','seating'] : key === 'eat' ? ['seating','eating','outsideFood','price','indoor'] : key === 'diaper' ? ['diaper','male'] : key === 'kids' ? ['kids','price','indoor','age'] : key === 'nursing' ? ['nursing'] : key === 'work' ? ['wifi','power','calls','price'] : key === 'charge' ? ['power','price'] : key === 'storage' ? ['suitcase','icpay'] : key === 'destination' ? ['category','price','indoorType','nursing'] : ['toilet'];
   const badge = result.kind === 'A' ? '条件に一致' : result.kind === 'B' ? '一部条件を確認できません' : '条件を広げると候補';
   /* チップは「用途ごとの固定組＋必須に設定した条件」の和集合にする（2026-11-29 シナリオ
      第6弾所見2：必須にした条件が一致カードに出ないと、その場で確認済みと分からない）。
@@ -473,7 +488,7 @@ function card(spot, result) {
      チップで「未確認」と出ている条件を要約行でも繰り返さない）。 */
   const missingShown = (result.missing || []).filter(m => !chipKeys.includes(m.key));
   const unresolved = missingShown.length ? condText(missingShown[0].key, missingShown[0].v) + (missingShown.length > 1 ? ' ほか' : '') : '';
-  return `<article id="card-${esc(spot.id)}" data-spot-id="${esc(spot.id)}" class="card state-${result.kind}"><div class="card-row"><div class="card-text"><div class="badge">${badge}</div>${openNow(spot) === true ? '<span class="open-now">● いま使える</span>' : ''}<span class="official-mark">✓ 公式情報のみ</span><h3>${esc(spot.name)}</h3><p class="facility">${esc(spot.facility)}</p>${unresolved ? `<p class="alert">${esc(unresolved)}</p>` : ''}<div class="facts">${chipKeys.map(k => `<span class="fact ${condValue(spot,k)}">${esc(condText(k,condValue(spot,k)))}</span>`).join('')}</div><p class="meta"><span class="dist">${esc(distanceLabel(spot))}</span>${!walkPoint(spot) && spot.area ? `<span class="area-name">${esc(spot.area)}エリア</span>` : ''}${spot.floor ? `<span class="floor">${esc(String(spot.floor))}</span>` : ''}</p></div>${cardPhotoHtml(spot)}</div><div class="card-actions"><button class="primary" data-action="detail" data-id="${esc(spot.id)}">詳しく見る</button>${(entrance(spot) || (typeof FACILITY_POINTS !== 'undefined' && FACILITY_POINTS[spot.facility])) ? `<button class="secondary" data-action="focusMap" data-id="${esc(spot.id)}">地図で見る</button>` : ''}</div></article>`;
+  return `<article id="card-${esc(spot.id)}" data-spot-id="${esc(spot.id)}" class="card state-${result.kind}"><div class="card-row"><div class="card-text"><div class="badge">${badge}</div>${openNow(spot) === true ? '<span class="open-now">● いま使える</span>' : ''}<span class="official-mark">✓ 公式情報のみ</span><h3>${esc(spot.name)}</h3>${spot.name!==spot.facility?`<p class="facility">${esc(spot.facility)}</p>`:''}${unresolved ? `<p class="alert">${esc(unresolved)}</p>` : ''}<div class="facts">${chipKeys.map(k => k==='category' ? `<span class="fact ${DEST_CATEGORY_LABELS[spot.facts.destination_category]?'yes':'unknown'}">${esc(DEST_CATEGORY_LABELS[spot.facts.destination_category]||'種類：未確認')}</span>` : `<span class="fact ${condValue(spot,k)}">${esc(condText(k,condValue(spot,k)))}</span>`).join('')}</div><p class="meta"><span class="dist">${esc(distanceLabel(spot))}</span>${!walkPoint(spot) && spot.area ? `<span class="area-name">${esc(spot.area)}エリア</span>` : ''}${spot.floor ? `<span class="floor">${esc(String(spot.floor))}</span>` : ''}</p></div>${cardPhotoHtml(spot)}</div><div class="card-actions"><button class="primary" data-action="detail" data-id="${esc(spot.id)}">詳しく見る</button>${(entrance(spot) || (typeof FACILITY_POINTS !== 'undefined' && FACILITY_POINTS[spot.facility])) ? `<button class="secondary" data-action="focusMap" data-id="${esc(spot.id)}">地図で見る</button>` : ''}</div></article>`;
 }
 function quickStrip() {
   const keys = QUICK_CONDS[state.intent] || [];
@@ -572,7 +587,14 @@ renderDetail = function () {
     if (html.includes(dp)) html = html.replace(dp, dp + '<p class="muted">入口は未確認：入口の正確な位置は公式情報で確認できていないため、距離は施設の場所までの目安です。</p>');
   }
   const titleEnd = `<p>${esc(spot.facility)}</p></div>`;
-  if (html.includes(titleEnd)) html = html.replace(titleEnd, titleEnd + detailSummaryHtml(spot) + detailPhotoHtml(spot));
+  /* 行き先スポットは name＝施設名のため、詳細タイトルで施設名が2行出る。
+     app.js 側で同値の場合は施設名の行自体を出さなくなった（Codex関門
+     レビュー 2026-12-11）ため、同値の場合は見出しの直後へ、異なる場合は
+     施設名の行の直後へ、概要・写真を差し込む。旧形式（同値でも施設名の
+     行がある出力）が来た場合は従来どおり畳んでから差し込む。 */
+  if (spot.name === spot.facility && html.includes(`<h2>${esc(spot.name)}</h2>${titleEnd}`)) html = html.replace(`<h2>${esc(spot.name)}</h2>${titleEnd}`, `<h2>${esc(spot.name)}</h2></div>` + detailSummaryHtml(spot) + detailPhotoHtml(spot));
+  else if (spot.name === spot.facility && html.includes(`<h2>${esc(spot.name)}</h2></div>`)) html = html.replace(`<h2>${esc(spot.name)}</h2></div>`, `<h2>${esc(spot.name)}</h2></div>` + detailSummaryHtml(spot) + detailPhotoHtml(spot));
+  else if (html.includes(titleEnd)) html = html.replace(titleEnd, titleEnd + detailSummaryHtml(spot) + detailPhotoHtml(spot));
   /* 「この施設では他にも」は、そのスポット自体の主要情報（場所・利用時間・特徴・
      アクセス・作業環境ほか）を全て出した後、誤り報告リンクの直前に出す
      （2026-12-03 本人指示 FIX-20261203＋利用時間の繰り上げ：主要な情報が上。
