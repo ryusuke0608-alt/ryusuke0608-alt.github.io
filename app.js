@@ -29,11 +29,15 @@ const CONDS = {
 };
 const QUICK_CONDS = {rest:['price','indoor','purchaseNo','walk'],eat:['seating','outsideFood','price','indoor','walk'],diaper:['male','price','walk'],nursing:['nursing','price','walk'],kids:['price','indoor','age','walk'],toilet:['toilet','walk'],work:['wifi','power','calls','price','walk'],charge:['power','price','walk'],storage:['suitcase','icpay','walk'],destination:['nursing','strollerRental','indoorType','price','walk']};
 const ATTRS = {seating:'座席',free_seating:'無料で座れる',indoor:'屋内',purchase_required:'購入が必要',eating_allowed:'飲食可能',outside_food_allowed:'持込飲食可能',current_available:'現在の利用可否',price:'利用料金',kids_space:'キッズスペース',age_eligibility:'対象年齢',diaper_table:'おむつ交換台',male_accessible:'男性も利用可能',nursing_room:'授乳室',toilet:'トイレ',accessible_toilet:'多目的トイレ',elevator_present:'エレベーター',step_free:'段差なしで到達',stroller_ok:'ベビーカーのまま入れる',workspace:'作業スペース',wifi_available:'Wi-Fi',power_available:'電源',calls_allowed:'通話・Web会議',food_allowed:'飲食',fee_type:'料金',luggage_storage:'荷物預かり',storage_type:'預かりの種類',locker_sizes:'ロッカーのサイズ',suitcase_ok:'スーツケース',ic_payment:'IC支払い',fee_from:'料金目安',payment_methods:'支払い方法',time_limit_note:'時間制限',parking_available:'駐車場',parking_capacity:'駐車台数',parking_fee_note:'駐車料金',accessible_parking:'車椅子用駐車枠',hot_water_available:'お湯',microwave_available:'電子レンジ',private_room_available:'個室',destination_category:'行き先の種類',indoor_type:'屋内・屋外',target_age_note:'対象年齢',kids_toilet:'キッズトイレ',stroller_rental:'ベビーカーレンタル',rest_area:'休憩所'};
-/* 行き先（おでかけしたい）の区分値ラベル（決定14の6分類と屋内外の3値）。
-   カテゴリの絞り込み・詳細の基本情報・カードの種類チップで共通に使う。 */
-const DEST_CATEGORY_LABELS = {THEME_PARK:'テーマパーク・遊園地',ZOO:'動物園',AQUARIUM:'水族館',MUSEUM:'博物館・科学館',INDOOR_PLAY:'屋内遊び場',PARK:'大型公園'};
+/* 行き先（おでかけしたい）の区分値ラベル（決定14の分類＋決定92の追加分と
+   屋内外の3値）。カテゴリの絞り込み・詳細の基本情報・カードの種類チップで
+   共通に使う。 */
+/* 行き先分類は12分類（決定92＋同日追補、2026-12-11。文化ホール・劇場は
+   行き先化から外れた）。並び順は件数の多い順を暫定の基本とし、最終の
+   並びはUI側の工程で決める。 */
+const DEST_CATEGORY_LABELS = {PARK:'大型公園',MUSEUM:'博物館・科学館',INDOOR_PLAY:'屋内遊び場',NATURE:'自然・景勝地',GARDEN:'庭園・植物園',HISTORY:'歴史・文化',ZOO:'動物園',EXPERIENCE:'体験・見学',THEME_PARK:'テーマパーク・遊園地',AQUARIUM:'水族館',ROADSIDE_MARKET:'道の駅・市場',ONSEN:'温泉・温浴'};
 const INDOOR_TYPE_LABELS = {INDOOR:'屋内',OUTDOOR:'屋外',MIXED:'屋内・屋外の両方'};
-/* 行き先の区分は6分類の値だけを有効とする（Codex関門レビュー 2026-12-11 の
+/* 行き先の区分は12分類の値だけを有効とする（Codex関門レビュー 2026-12-11 の
    中指摘：'UNKNOWN' や想定外の文字列を真偽だけで行き先扱いすると、行き先
    用途へ混入し、設備系用途からも除外されてしまう）。行き先かどうかの判定
    は全てこの2関数を通す。 */
