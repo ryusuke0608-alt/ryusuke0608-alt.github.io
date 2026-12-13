@@ -442,6 +442,58 @@
       });
     },
 
+    /* ソーシャルログイン（Google／LINE／X。実装バックログ項目1）。
+       Supabase Auth の OAuth 認可画面へリダイレクトする。戻ってきた後は
+       supabase-js が URL 内のセッションを自動で復元するため、画面側は
+       通常のログイン後と同じ読み込み（loadMemberState）で扱える。
+       初回ログインの利用者はプロフィール・同意の記録が無いため、画面側の
+       「登録の続き」（completeRegistration）フローへつながる。
+       X のプロバイダキーは現行の "x"（段8記録で有効化を確認済み）。
+       LINE は Supabase に専用プロバイダーが無く、2026-12-13夜に本人が
+       カスタム OIDC プロバイダーとして登録した（識別子 "line"、発行元
+       https://access.line.me、スコープ openid・profile、メール無し許可オン）。
+       そのため SDK へ渡すキーは "custom:line" であり、画面側のキー "line"
+       からここで変換する。
+       Facebook は公開に要る Meta のビジネス認証が完了できず、2026-12-13の
+       本人決定で見送りとなったため、許可リストから外してある。 */
+    signInWithProvider: function (provider) {
+      var providerKeys = { google: "google", line: "custom:line", x: "x" };
+      if (!providerKeys[provider]) {
+        return Promise.reject(new Error("unknown_provider"));
+      }
+      return loadClient().then(function (client) {
+        return client.auth
+          .signInWithOAuth({
+            provider: providerKeys[provider],
+            options: {
+              redirectTo:
+                window.location.origin + window.location.pathname
+            }
+          })
+          .then(function (res) {
+            if (res.error) throw res.error;
+            return res.data;
+          });
+      });
+    },
+
+    /* メールアドレスの登録（Supabase Auth 側の属性。プロフィール表には持たない）。
+       ソーシャルログインで連携先からメールアドレスが返らなかった利用者が、
+       「登録の続き」で入力したアドレスをアカウントへ登録するために使う。
+       入力したアドレスへ確認メールが送られ、リンクを開くと反映される
+       （決定91の申し送りへの対応として流れの設計側で決定、2026-12-11）。 */
+    updateEmail: function (email) {
+      if (!email) return Promise.reject(new Error("email_required"));
+      return loadClient().then(function (client) {
+        return client.auth
+          .updateUser({ email: email })
+          .then(function (res) {
+            if (res.error) throw res.error;
+            return res.data;
+          });
+      });
+    },
+
     signOut: function () {
       if (!enabled) return Promise.resolve();
       return loadClient().then(function (client) {

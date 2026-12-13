@@ -212,6 +212,7 @@ button.origin-line{cursor:pointer;font:inherit;text-align:left}
 .member-form .consent input{width:20px;height:20px;flex:none;margin-top:2px}
 .member-form .consent span{white-space:pre-line}
 .member-captcha{margin:12px 0 4px;min-height:66px}
+.member-social{margin-top:16px;border-top:1px solid #d8e2dd;padding-top:12px}
 .member-actions{display:grid;gap:8px;margin-top:12px}
 .member-actions .primary,.member-actions .secondary{width:100%}
 .member-actions .secondary{min-height:48px}
@@ -223,3 +224,4 @@ button.origin-line{cursor:pointer;font:inherit;text-align:left}
 .member-spot-name span{color:var(--muted);font-size:12px;overflow-wrap:anywhere}
 .member-spot-actions{display:flex;gap:6px;flex:none}
 .member-spot-actions .secondary{min-height:44px;padding:0 12px;font-size:13px}
+.checked-date{margin:10px 0 0}
