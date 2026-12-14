@@ -18,7 +18,7 @@ window.SUGUMIRU_MEMBER_CONFIG = {
   turnstileSiteKey: "0x4AAAAAAGkAtAQXNVI9zSqu",
   /* 同意文の版。方針を改定したら版を上げる（設計書 第5節）。
      2026-12-07 の会員公開に合わせて正式版とした（段7で文言を確定）。 */
-  policyVersion: "2026-12-07",
+  policyVersion: "2026-12-15",
   /* 同意する利用目的の範囲（設計書 第5節＋2026-12-04 の付記で確定）:
      facility_stats = 集計した形での施設・自治体への提供
      recommendation = サービス内でのおすすめ表示への利用

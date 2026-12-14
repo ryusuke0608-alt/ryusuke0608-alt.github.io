@@ -135,6 +135,18 @@
     return holder.ref;
   }
 
+  /* 「よく使う用途」（登録簿 項目14・案A）の取りうる値。用途キー
+     （app.js の INTENTS の定義順）と同じ列挙。データベース側にも
+     同じ列挙のチェック制約がある（favorite-purpose-apply.sql）。
+     想定外の値は保存せず未選択（null）として扱う。 */
+  var FAVORITE_PURPOSES = [
+    "toilet", "rest", "eat", "nursing", "diaper",
+    "kids", "destination", "work", "charge", "storage"
+  ];
+  function normalizeFavoritePurpose(value) {
+    return FAVORITE_PURPOSES.indexOf(value) >= 0 ? value : null;
+  }
+
   function requireUser(client) {
     return client.auth.getUser().then(function (res) {
       if (!res.data || !res.data.user) throw new Error("not_signed_in");
@@ -527,7 +539,7 @@
         return requireUser(client).then(function (user) {
           return client
             .from("profiles")
-            .select("user_id, login_id, nickname, city_code, gender, age_band, created_at, updated_at")
+            .select("user_id, login_id, nickname, city_code, gender, age_band, favorite_purpose, created_at, updated_at")
             .eq("user_id", user.id)
             .maybeSingle()
             .then(function (res) {
@@ -557,7 +569,7 @@
       });
     },
 
-    /* 自分のプロフィールを書く。属性4項目は任意（未設定は null）。
+    /* 自分のプロフィールを書く。属性4項目と「よく使う用途」は任意（未設定は null）。
        login_id は登録時に決める識別子のため、ここでは変更しない
        （許可リストに入れない。段5再レビュー指摘・中3）。
        expectedUserId が渡された場合は、書き込み時点の認証ユーザーと
@@ -569,9 +581,14 @@
             return Promise.reject(new Error("user_mismatch"));
           }
           var row = { user_id: user.id };
-          ["nickname", "city_code", "gender", "age_band"].forEach(
+          ["nickname", "city_code", "gender", "age_band", "favorite_purpose"].forEach(
             function (key) {
-              if (key in fields) row[key] = fields[key];
+              if (key in fields) {
+                row[key] =
+                  key === "favorite_purpose"
+                    ? normalizeFavoritePurpose(fields[key])
+                    : fields[key];
+              }
             }
           );
           return client
@@ -663,15 +680,21 @@
       return Promise.reject(new Error("consent_version_mismatch"));
     }
     var profileRow = { user_id: user.id, login_id: params.loginId || user.email };
-    ["nickname", "city_code", "gender", "age_band"].forEach(function (key) {
+    ["nickname", "city_code", "gender", "age_band", "favorite_purpose"].forEach(function (key) {
       var map = {
         nickname: "nickname",
         city_code: "cityCode",
         gender: "gender",
-        age_band: "ageBand"
+        age_band: "ageBand",
+        favorite_purpose: "favoritePurpose"
       };
       var value = params[map[key]];
-      if (value !== undefined) profileRow[key] = value;
+      if (value !== undefined) {
+        profileRow[key] =
+          key === "favorite_purpose"
+            ? normalizeFavoritePurpose(value)
+            : value;
+      }
     });
     return client
       .from("profiles")
