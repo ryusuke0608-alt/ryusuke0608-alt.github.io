@@ -572,6 +572,12 @@
     /* 自分のプロフィールを書く。属性4項目と「よく使う用途」は任意（未設定は null）。
        login_id は登録時に決める識別子のため、ここでは変更しない
        （許可リストに入れない。段5再レビュー指摘・中3）。
+       書き込みは既存行への update とする。upsert だと、login_id を含まない
+       候補行が競合解決の前に NOT NULL 制約（login_id）で弾かれ、行が存在
+       しても保存に失敗するため（登録簿 項目15）。update なら login_id は
+       書き込み対象に一切含まれず、変更しない判断とも両立する。行の作成は
+       登録時の completeRegistration が担う前提で、更新された行が無ければ
+       保存できたことにせずエラーにする。
        expectedUserId が渡された場合は、書き込み時点の認証ユーザーと
        一致しなければ書き込まない（処理中のユーザー切り替わり対策） */
     updateProfile: function (fields, expectedUserId) {
@@ -580,7 +586,7 @@
           if (!expectedUserId || user.id !== expectedUserId) {
             return Promise.reject(new Error("user_mismatch"));
           }
-          var row = { user_id: user.id };
+          var row = {};
           ["nickname", "city_code", "gender", "age_band", "favorite_purpose"].forEach(
             function (key) {
               if (key in fields) {
@@ -593,9 +599,14 @@
           );
           return client
             .from("profiles")
-            .upsert(row)
+            .update(row)
+            .eq("user_id", user.id)
+            .select("user_id")
             .then(function (res) {
               if (res.error) throw res.error;
+              if (!res.data || res.data.length === 0) {
+                throw new Error("profile_missing");
+              }
             });
         });
       });
