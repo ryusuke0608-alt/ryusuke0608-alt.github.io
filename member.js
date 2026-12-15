@@ -111,7 +111,12 @@
           fail(new Error("supabase_library_unavailable"));
           return;
         }
-        resolve(window.supabase.createClient(config.supabaseUrl, config.supabaseAnonKey));
+        var client = window.supabase.createClient(
+          config.supabaseUrl,
+          config.supabaseAnonKey
+        );
+        watchAuthEvents(client);
+        resolve(client);
       }
       if (window.supabase) {
         create();
@@ -152,6 +157,43 @@
       if (!res.data || !res.data.user) throw new Error("not_signed_in");
       return res.data.user;
     });
+  }
+
+  /* ---------------- パスワード再設定の検知（登録簿 項目16） ----------------
+     再設定メールのリンクを開くと、supabase-js が URL からセッションを復元し、
+     通常の SIGNED_IN ではなく PASSWORD_RECOVERY イベントを発する
+     （Supabase 公式ドキュメントの作法。そのイベントを受けて新しい
+     パスワードの設定画面を出す）。検知したら印を立て、画面側の登録済み
+     ハンドラへ知らせる。画面側が後から登録した場合も、印が立っていれば
+     登録した時点で知らせる（イベントと登録の前後関係に依存しないため）。 */
+  var passwordRecoveryPending = false;
+  var passwordRecoveryHandlers = [];
+  /* 通知済みのハンドラ。到達（再設定リンクからの到着）ごとに、各ハンドラへ
+     一度だけ知らせるための消費管理。同じ到着でイベントが複数回発しても、
+     通知済みのハンドラは呼び直さない */
+  var passwordRecoveryNotified = [];
+
+  function deliverPasswordRecovery(fn) {
+    if (passwordRecoveryNotified.indexOf(fn) >= 0) return;
+    passwordRecoveryNotified.push(fn);
+    try {
+      fn();
+    } catch (e) {}
+  }
+
+  function notePasswordRecovery() {
+    passwordRecoveryPending = true;
+    passwordRecoveryHandlers.slice().forEach(deliverPasswordRecovery);
+  }
+
+  function watchAuthEvents(client) {
+    try {
+      client.auth.onAuthStateChange(function (event) {
+        if (event === "PASSWORD_RECOVERY") notePasswordRecovery();
+      });
+    } catch (e) {
+      /* 監視を張れなくても通常の認証処理は妨げない */
+    }
   }
 
   /* ---------------- Turnstile（Bot 対策・段6） ----------------
@@ -317,6 +359,25 @@
           .then(function (res) {
             if (res.error) throw res.error;
             var user = res.data.user;
+            /* 登録済みのメールアドレスで再登録した場合、Supabase は利用者の
+               存在を外部から分からなくするため、実在のユーザーと見分けが
+               つかない秘匿応答を返す（確認メールは送られず、返ってくる
+               ユーザーは identities が空の偽のユーザーで、本物の userId
+               ではない。Supabase 公式ドキュメント上の目印は identities が
+               空であること）。この場合は保留データの結びつけに使わず、
+               画面側へ「登録済みの可能性がある」ことだけを伝える
+               （登録簿 項目17） */
+            if (
+              user &&
+              Array.isArray(user.identities) &&
+              user.identities.length === 0
+            ) {
+              return {
+                pendingEmailConfirmation: true,
+                possiblyExisting: true,
+                userId: null
+              };
+            }
             /* メール確認前はセッションが無い場合がある。その場合はプロフィール・同意の
                記録は初回ログイン後に行う（completeRegistration を呼ぶ）。
                呼び出し側が保留データを本人へ結びつけられるよう、userId も返す。 */
@@ -513,6 +574,46 @@
           /* Supabase は失敗を戻り値の error で返すことがある。例外として
              呼び出し側へ伝え、成功表示と区別できるようにする */
           if (res && res.error) throw res.error;
+        });
+      });
+    },
+
+    /* パスワード再設定リンクから来たことの通知を受け取る（項目16）。
+       すでに検知済みの場合は、登録した時点でそのハンドラへ知らせる。
+       通知は到達ごとに各ハンドラへ一度だけ（消費管理あり） */
+    onPasswordRecovery: function (fn) {
+      if (typeof fn !== "function") return;
+      passwordRecoveryHandlers.push(fn);
+      if (passwordRecoveryPending) deliverPasswordRecovery(fn);
+    },
+
+    /* 新しいパスワードを設定する（項目16）。再設定リンクで復元された
+       セッション（または通常のログイン状態）に対して、Supabase の作法
+       どおり updateUser でパスワードを更新する。設定できたら再設定の
+       印は下ろす（同じ到達で設定画面を出し直さないため）。
+       expectedUserId は必須とし、更新の直前に認証基盤上の現在のユーザーと
+       照合する。一致しない場合は更新しない（処理中に別タブ等でセッションが
+       別ユーザーへ切り替わっていた場合に、そのユーザーのパスワードを
+       変えてしまうことを防ぐ。updateProfile と同じ作法） */
+    updatePassword: function (newPassword, expectedUserId) {
+      if (!newPassword) {
+        return Promise.reject(new Error("password_required"));
+      }
+      return loadClient().then(function (client) {
+        return requireUser(client).then(function (user) {
+          if (!expectedUserId || user.id !== expectedUserId) {
+            return Promise.reject(new Error("user_mismatch"));
+          }
+          return client.auth
+            .updateUser({ password: newPassword })
+            .then(function (res) {
+              if (res.error) throw res.error;
+              /* 設定が済んだら、この到達についての印と通知済みの記録を
+                 下ろす（次の到達は新しい到達として扱えるようにする） */
+              passwordRecoveryPending = false;
+              passwordRecoveryNotified = [];
+              return res.data;
+            });
         });
       });
     },
