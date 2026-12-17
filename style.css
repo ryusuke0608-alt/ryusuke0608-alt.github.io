@@ -225,3 +225,7 @@ button.origin-line{cursor:pointer;font:inherit;text-align:left}
 .member-spot-actions{display:flex;gap:6px;flex:none}
 .member-spot-actions .secondary{min-height:44px;padding:0 12px;font-size:13px}
 .checked-date{margin:10px 0 0}
+
+/* UIUXスキル試行（2026-12-16、mobile-native §5・§8）: タップ遅延の除去と、操作要素の長押し選択・コールアウト抑止。本文テキストは対象外（選択可能なまま） */
+button,a,[role="button"]{touch-action:manipulation}
+button,[role="button"]{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}

@@ -94,9 +94,17 @@ function attachSheet() {
   const handle = document.querySelector('.sheet-handle'), sheet = document.getElementById('resultSheet'), stage = document.querySelector('.results-stage');
   if (!handle || !sheet || !stage || !handle.addEventListener) return;
   let startY = null, startH = 0, moved = false;
-  handle.addEventListener('pointerdown', ev => { startY = ev.clientY; startH = sheet.getBoundingClientRect().height; moved = false; if (handle.setPointerCapture) { try { handle.setPointerCapture(ev.pointerId); } catch (e) {} } });
+  /* UIUXスキル試行（2026-12-16、apple-design §5 速度の引き継ぎ・§6 勢いの投影）:
+     ドラッグ中の高さ方向の速度を記録し、離した時の開閉判定は現在位置ではなく
+     投影した到達位置で行う。速度が取れない場合は従来どおり現在位置で判定する。 */
+  let lastY = null, lastT = 0, velH = null;
+  const nowMs = () => (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+  handle.addEventListener('pointerdown', ev => { startY = ev.clientY; startH = sheet.getBoundingClientRect().height; moved = false; lastY = ev.clientY; lastT = nowMs(); velH = null; if (handle.setPointerCapture) { try { handle.setPointerCapture(ev.pointerId); } catch (e) {} } });
   handle.addEventListener('pointermove', ev => {
     if (startY === null) return;
+    const now = nowMs();
+    if (lastY !== null && now > lastT) { const v = (lastY - ev.clientY) / (now - lastT); velH = velH === null ? v : (v * 0.6 + velH * 0.4); }
+    lastY = ev.clientY; lastT = now;
     const dy = startY - ev.clientY;
     if (Math.abs(dy) > 4) moved = true;
     if (!moved) return;
@@ -111,7 +119,13 @@ function attachSheet() {
     if (!moved) return;
     suppressSheetClick = true;
     setTimeout(() => { suppressSheetClick = false; }, 50);
-    sheetOpen = sheet.getBoundingClientRect().height > stage.getBoundingClientRect().height * 0.55;
+    const stageH = stage.getBoundingClientRect().height;
+    const curH = sheet.getBoundingClientRect().height;
+    /* 投影（apple-design §6）: 到達位置 = 現在位置 + 速度 × 0.998 / (1 − 0.998)。
+       velH は高さ方向の速度（px/ms、上向き＝開く向きが正）。ほぼ静止なら現在位置で判定する。 */
+    const hasVel = velH !== null && Math.abs(velH) > 0.05;
+    const projected = hasVel ? Math.max(76, Math.min(stageH * 0.92, curH + velH * (0.998 / (1 - 0.998)))) : curH;
+    sheetOpen = projected > stageH * 0.55;
     sheet.style.height = '';
     sheet.classList.toggle('open', sheetOpen);
     handle.setAttribute('aria-expanded', String(sheetOpen));
