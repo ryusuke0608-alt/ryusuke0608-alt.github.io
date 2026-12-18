@@ -55,7 +55,7 @@ if (typeof document !== 'undefined' && document.addEventListener) {
   document.addEventListener('pointerdown', ev => { stripDownPos = (ev.target && ev.target.closest && ev.target.closest('.chips-strip')) ? { x: ev.clientX, y: ev.clientY } : null; }, { passive: true });
   document.addEventListener('pointerup', ev => { if (stripDownPos && (Math.abs(ev.clientX - stripDownPos.x) > 8 || Math.abs(ev.clientY - stripDownPos.y) > 8)) { stripDragMoved = true; if (typeof setTimeout === 'function') setTimeout(() => { stripDragMoved = false; }, 150); } stripDownPos = null; }, { passive: true });
   document.addEventListener('click', ev => { if (stripDragMoved && ev.target && ev.target.closest && ev.target.closest('.chips-strip')) { ev.stopPropagation(); ev.preventDefault(); stripDragMoved = false; } }, true);
-  document.addEventListener('input', ev => { if (ev.target && ev.target.id === 'areaFilter') { const q = ev.target.value.trim(); document.querySelectorAll('.area-list [data-action="areaPick"]').forEach(b => { b.style.display = (!q || (b.dataset.search || '').includes(q)) ? '' : 'none'; }); /* 区分見出し（都道府県・地方）は、中のエリアが全て絞り込みで消えたら見出しごと隠す（見出しだけ残ると壊れて見えるため）。地方ジャンプも絞り込み中は隠す。 */ document.querySelectorAll('.area-pref').forEach(g => { g.style.display = [...g.querySelectorAll('[data-action="areaPick"]')].some(b => b.style.display !== 'none') ? '' : 'none'; }); document.querySelectorAll('.area-region').forEach(g => { g.style.display = [...g.querySelectorAll('.area-pref')].some(p => p.style.display !== 'none') ? '' : 'none'; }); const jump = document.getElementById('regionJump'); if (jump) jump.style.display = q ? 'none' : ''; /* 決定83: エリア絞り込みのワードを数える（仕様書 第2.5項）。ヒット件数は絞り込みで残ったエリア数 */ try { const a = window.SugumiruAnalytics; if (a && a.noteWord) { const visible = [...document.querySelectorAll('.area-list [data-action="areaPick"]')].filter(b => b.style.display !== 'none').length; a.noteWord('area', ev.target.value, visible); } } catch (e) {} } });
+  document.addEventListener('input', ev => { if (ev.target && ev.target.id === 'areaFilter') { const q = ev.target.value.trim(); document.querySelectorAll('.area-list [data-action="areaPick"]').forEach(b => { b.style.display = (!q || (b.dataset.search || '').includes(q)) ? '' : 'none'; }); /* 区分見出し（都道府県・地方）は、中のエリアが全て絞り込みで消えたら見出しごと隠す（見出しだけ残ると壊れて見えるため）。地方ジャンプも絞り込み中は隠す。都道府県の開閉（2026-12-07 本人指示）は、絞り込み中は一致のある都道府県だけを開き、絞り込みを消したら全て閉じた初期状態へ戻す。 */ document.querySelectorAll('.area-pref').forEach(g => { const any = [...g.querySelectorAll('[data-action="areaPick"]')].some(b => b.style.display !== 'none'); g.style.display = any ? '' : 'none'; const body = g.querySelector('.area-pref-body'); const toggle = g.querySelector('[data-action="prefToggle"]'); if (body && toggle) { const open = q ? any : false; body.hidden = !open; toggle.setAttribute('aria-expanded', String(open)); } }); document.querySelectorAll('.area-region').forEach(g => { g.style.display = [...g.querySelectorAll('.area-pref')].some(p => p.style.display !== 'none') ? '' : 'none'; }); const jump = document.getElementById('regionJump'); if (jump) jump.style.display = q ? 'none' : ''; /* 決定83: エリア絞り込みのワードを数える（仕様書 第2.5項）。ヒット件数は絞り込みで残ったエリア数 */ try { const a = window.SugumiruAnalytics; if (a && a.noteWord) { const visible = [...document.querySelectorAll('.area-list [data-action="areaPick"]')].filter(b => b.style.display !== 'none').length; a.noteWord('area', ev.target.value, visible); } } catch (e) {} } });
 }
 function resultsScrollSig() {
   // スクロール位置の復元が「いつの結果一覧のものか」を判定する署名。目的・条件・徒歩・料金・
@@ -409,7 +409,7 @@ function renderSettings(){
   return `${renderHeader('表示する用途')}<section><p class="muted">ホームに表示する用途を選べます。設定はこの端末の中に保存されます。</p>${Object.entries(INTENTS).map(([id,i])=>{ const on=!state.hiddenIntents.has(id); const lastOne=on&&visibleCount===1; return `<div class="setting-row"><span>${i.icon} ${esc(i.label)}</span><button class="secondary" data-action="toggleIntent" data-id="${id}"${lastOne?' disabled':''}>${on?'表示中':'非表示'}</button></div>`; }).join('')}</section>`;
 }
 function renderHome() {
-  return `${renderHeader('今、何したい？', false)}<section class="tagline"><p class="catch">"したい"時に"使える"場所が"すぐ"見つかる。</p><p class="sub">載っているのは、行政データと施設の公式サイトで確認した情報だけです。</p><p class="scale">${new Set(SPOTS.map(s => s.area)).size}エリア・全${SPOTS.length}件のスポットを掲載しています。</p></section>${state.originMessage ? `<p class="origin-message pad" role="status">${esc(state.originMessage)}</p>` : ''}<section class="intent-grid">${homeIntentEntries().map(([id, i]) => `<button class="intent" data-action="intent" data-id="${id}"><span class="ic ic-${id}" aria-hidden="true">${i.icon}</span><strong>${i.label}</strong><small>${i.sub}</small></button>`).join('')}</section><p class="footnote">用途を選ぶと、初回だけ場所を選ぶ画面が出ます。次回からは、前回の場所でそのまま探せます。</p>${facilitySearchHtml()}<div class="home-tools"><button class="secondary" data-action="member">マイページ・会員</button><button class="secondary" data-action="settings">表示する用途を設定</button><a class="secondary" href="https://forms.gle/Zu81eGnTPPFAHziM7" target="_blank" rel="noopener">要望・誤情報の報告</a></div><details class="privacy"><summary>このサイトについて</summary><h3 class="about-h-l">スグミルについて</h3><p>スグミルは、外出先で『今、使える場所』を探すためのサイトです。</p><h4 class="about-h-m">掲載情報の方針</h4><p>掲載している情報は、行政の公開データと施設の公式サイトで確認したものだけです。確認できていない情報は載せていません。そのぶん載っていない場所もありますが、『行ってみたら使えなかった』を減らすための方針です。</p><h4 class="about-h-m">AIアシスタント向けの公開</h4><p>スグミルの掲載情報は、AIアシスタントにも読みやすい形で整備して公開しています。</p><h3 class="about-h-l">データの送信と端末への保存</h3><h4 class="about-h-m">位置情報と地図の表示</h4><p>位置情報は、お使いの端末の中だけで距離の計算に使い、外部へ送ることはありません。</p><p>地図の表示にはOpenStreetMapを使っていて、地図画像の取得先には、表示している範囲が伝わります。</p><h4 class="about-h-m">「この場所は使えましたか？」への回答</h4><p>「この場所は使えましたか？」への回答は、運営に送信されます。送られるのは場所と回答の内容だけで、個人を特定する情報は含まれません。</p><h4 class="about-h-m">用途設定の保存</h4><p>表示する用途の設定は、この端末の中に保存されます。</p><h3 class="about-h-l">要望フォームについて</h3><p>誤りにお気づきの点や、掲載のリクエストは、要望フォームから送れます。送られた内容は公開されず、運営だけが確認します。</p><p>連絡先のメールアドレスを書いた場合は、内容の確認や連絡にだけ使い、対応が終わってから1年を目安に削除します。内容によっては、回答や情報の修正をお約束できない場合があります。</p><h3 class="about-h-l">会員登録について</h3><p>会員登録（無料・任意）をすると、お気に入りの保存が使えます。</p><h4 class="about-h-m">登録時に集める情報</h4><p>登録のときに集めるのは、ユーザーID・メールアドレス・パスワードと、任意でニックネーム・お住まいの地域（市区町村）・性別・年代・よく使う用途です。ニックネーム・地域・性別・年代は任意で、空欄でも登録できます。</p><h4 class="about-h-m">登録情報の使い道</h4><p>ユーザーID・パスワードはログインの本人確認に、ユーザーIDはお気に入りの保存と表示に、メールアドレスはパスワード再発行などの連絡に使います（サービスの運営に必要な利用）。</p><p>ニックネーム・地域（市区町村）・性別・年代・よく使う用途の情報は、施設や自治体への情報提供に使う集計（統計）づくり、利用状況の集計、サービス内でのおすすめ表示に使います（同意いただく利用）。会員登録のときに同意をお願いするのは、この「同意いただく利用」についてです。パスワードを集計やおすすめ表示に使うことはありません。</p><h4 class="about-h-m">集計と施設・自治体への提供</h4><p>利用状況の集計では、どのエリアや用途で探したか、どのスポットが見られたかを、個人が特定できない形で数えます。施設や自治体へは、誰のものか分からない形に集計した統計だけを渡し、個人単位のデータは渡しません。</p><h4 class="about-h-m">閲覧履歴の保存と会員情報の取り扱い</h4><p>最近見たスポットの履歴は、この端末の中だけに保存され、外部へ送ることはありません。</p><p>会員情報の取り扱いについては、「安全性とデータの取り扱いについて」をご覧ください。</p><h3 class="about-h-l">利用状況の集計について</h3><p>会員かどうかに関わらず、利用状況は個人が特定できない形で数えています。数えている内容と決まりは、「安全性とデータの取り扱いについて」をご覧ください。</p><p><a href="./safety.html">安全性とデータの取り扱いについて</a></p><p><a href="./terms.html">利用規約</a></p></details>`;
+  return `${renderHeader('今、何したい？', false)}<section class="tagline"><p class="catch">"したい"時に"使える"場所が"すぐ"見つかる。</p><p class="sub">載っているのは、行政データと施設の公式サイトで確認した情報だけです。</p><p class="scale">${new Set(SPOTS.map(s => s.area)).size}エリア・全${SPOTS.length}件のスポットを掲載しています。</p></section>${state.originMessage ? `<p class="origin-message pad" role="status">${esc(state.originMessage)}</p>` : ''}<section class="intent-grid">${homeIntentEntries().map(([id, i]) => `<button class="intent" data-action="intent" data-id="${id}"><span class="ic ic-${id}" aria-hidden="true">${i.icon}</span><strong>${i.label}</strong><small>${i.sub}</small></button>`).join('')}</section><p class="footnote">用途を選ぶと、初回だけ場所を選ぶ画面が出ます。次回からは、前回の場所でそのまま探せます。</p>${facilitySearchHtml()}<div class="home-tools"><button class="secondary" data-action="member">マイページ・会員</button><button class="secondary" data-action="settings">表示する用途を設定</button><a class="secondary" href="https://forms.gle/Zu81eGnTPPFAHziM7" target="_blank" rel="noopener">要望・誤情報の報告</a></div><details class="privacy"><summary>このサイトについて</summary><h3 class="about-h-l">スグミルについて</h3><p>スグミルは、外出先で『今、使える場所』を探すためのサイトです。</p><h4 class="about-h-m">掲載情報の方針</h4><p>掲載している情報は、行政の公開データと施設の公式サイトで確認したものだけです。確認できていない情報は載せていません。そのぶん載っていない場所もありますが、『行ってみたら使えなかった』を減らすための方針です。</p><h4 class="about-h-m">AIアシスタント向けの公開</h4><p>スグミルの掲載情報は、AIアシスタントにも読みやすい形で整備して公開しています。</p><h3 class="about-h-l">データの送信と端末への保存</h3><h4 class="about-h-m">位置情報と地図の表示</h4><p>位置情報は、お使いの端末の中だけで距離の計算に使い、外部へ送ることはありません。</p><p>地図の表示にはOpenStreetMapを使っていて、地図画像の取得先には、表示している範囲が伝わります。</p><h4 class="about-h-m">「この場所は使えましたか？」への回答</h4><p>「この場所は使えましたか？」への回答は、運営に送信されます。送られるのは場所と回答の内容だけで、個人を特定する情報は含まれません。</p><h4 class="about-h-m">用途設定の保存</h4><p>表示する用途の設定は、この端末の中に保存されます。</p><h3 class="about-h-l">要望フォームについて</h3><p>誤りにお気づきの点や、掲載のリクエストは、要望フォームから送れます。送られた内容は公開されず、運営だけが確認します。</p><p>連絡先のメールアドレスを書いた場合は、内容の確認や連絡にだけ使い、対応が終わってから1年を目安に削除します。内容によっては、回答や情報の修正をお約束できない場合があります。</p><h3 class="about-h-l">会員登録について</h3><p>会員登録（無料・任意）をすると、お気に入りの保存が使えます。</p><h4 class="about-h-m">登録時に集める情報</h4><p>登録のときに集めるのは、ユーザーID・メールアドレス・パスワードと、任意でニックネーム・お住まいの地域（市区町村）・性別・年代・よく使う用途です。ニックネーム・地域・性別・年代は任意で、空欄でも登録できます。</p><h4 class="about-h-m">登録情報の使い道</h4><p>ユーザーID・パスワードはログインの本人確認に、ユーザーIDはお気に入りの保存と表示に、メールアドレスはパスワード再発行などの連絡に使います（サービスの運営に必要な利用）。</p><p>ニックネーム・地域（市区町村）・性別・年代・よく使う用途の情報は、施設や自治体への情報提供に使う集計（統計）づくり、利用状況の集計、サービス内でのおすすめ表示に使います（同意いただく利用）。会員登録のときに同意をお願いするのは、この「同意いただく利用」についてです。パスワードを集計やおすすめ表示に使うことはありません。</p><h4 class="about-h-m">集計と施設・自治体への提供</h4><p>利用状況の集計では、どのエリアや用途で探したか、どのスポットが見られたかを、個人が特定できない形で数えます。施設や自治体へは、誰のものか分からない形に集計した統計だけを渡し、個人単位のデータは渡しません。</p><h4 class="about-h-m">閲覧履歴の保存と会員情報の取り扱い</h4><p>最近見たスポットの履歴は、この端末の中だけに保存され、外部へ送ることはありません。</p><p>会員情報の取り扱いについては、「安全性とデータの取り扱いについて」をご覧ください。</p><h3 class="about-h-l">利用状況の集計について</h3><p>会員かどうかに関わらず、利用状況は個人が特定できない形で数えています。数えている内容と決まりは、「安全性とデータの取り扱いについて」をご覧ください。</p><p><a href="./safety.html">安全性とデータの取り扱いについて</a></p><p><a href="./terms.html">利用規約</a></p><h4 class="about-h-m">運営費と広告について</h4><p>スグミルの運営費の一部は、アフィリエイト（成果報酬型の広告）でまかなっています。行き先の画面に「PR」と表示したリンクがあり、リンク先で購入・予約が成立すると紹介料が入ります。掲載するスポットや行き先の選定と情報の内容は、広告の有無で変えていません。</p><h4 class="about-h-m">公式SNS</h4><p>最新情報は公式Instagramでお知らせしています。<a href="https://www.instagram.com/sugumiru_official/" target="_blank" rel="noopener">Instagram（@sugumiru_official）</a></p></details>`;
 }
 
 function areaOriginLabel(area) { const st = (typeof AREA_ANCHOR_STATIONS !== 'undefined' && AREA_ANCHOR_STATIONS[area]) || ''; return st ? `${area}エリア（中心：${st}）` : `${area}エリア`; }
@@ -417,7 +417,10 @@ function areaOriginLabel(area) { const st = (typeof AREA_ANCHOR_STATIONS !== 'un
    1枚の長いスクロールでは目的のエリアに届きにくい（本人の「画面が長すぎ」指摘）。
    地方→都道府県の見出しで区切り、都道府県の見出しはスクロールに追随させ、
    地方へのジャンプも置く。都道府県の対応は、エリア基点の座標から都道府県の
-   境界データで判定したもの（2026-12-01 生成、全エリア分）。 */
+   境界データで判定したもの（2026-12-01 生成、全エリア分）。
+   2026-12-07 本人指示で、初期表示は都道府県だけとし、都道府県をタップすると
+   その中のエリアが開く形へ変更（UI改善パッケージ「エリア一覧の都道府県
+   タップ展開」）。 */
 const AREA_REGIONS = [['北海道', ['北海道']], ['東北', ['青森県', '岩手県', '宮城県', '秋田県', '山形県', '福島県']], ['関東', ['茨城県', '栃木県', '群馬県', '埼玉県', '千葉県', '東京都', '神奈川県']], ['中部', ['新潟県', '富山県', '石川県', '福井県', '山梨県', '長野県', '岐阜県', '静岡県', '愛知県', '三重県']], ['近畿', ['滋賀県', '京都府', '大阪府', '兵庫県', '奈良県', '和歌山県']], ['中国', ['鳥取県', '島根県', '岡山県', '広島県', '山口県']], ['四国', ['徳島県', '香川県', '愛媛県', '高知県']], ['九州・沖縄', ['福岡県', '佐賀県', '長崎県', '熊本県', '大分県', '宮崎県', '鹿児島県', '沖縄県']]];
 const AREA_PREFECTURE = {
   "旭川":"北海道","芦別":"北海道","釧路":"北海道","恵庭":"北海道","江別":"北海道","札幌":"北海道","室蘭":"北海道","帯広":"北海道","当別":"北海道","苫小牧":"北海道","函館":"北海道","北見":"北海道",
@@ -472,14 +475,17 @@ function renderOrigin() {
   const areas = (typeof AREA_ANCHORS !== 'undefined') ? Object.keys(AREA_ANCHORS).sort((x, y) => x.localeCompare(y, 'ja')) : [];
   const areaButton = a => { const st = (typeof AREA_ANCHOR_STATIONS !== 'undefined' && AREA_ANCHOR_STATIONS[a]) || ''; return `<button class="area-item" data-action="areaPick" data-key="${esc(a)}" data-search="${esc(a)} ${esc(st)}"><strong>${esc(a)}エリア</strong><small>${st ? `中心：${esc(st)}` : '中心の地点から'}</small></button>`; };
   /* 地方→都道府県にグループ化する（エリアの並び自体は従来どおり五十音順を
-     都道府県の中で維持）。対応表に無いエリアは「その他」に寄せる。 */
+     都道府県の中で維持）。対応表に無いエリアは「その他」に寄せる。
+     都道府県の中身は初期状態では閉じていて、見出しのボタン（aria-expanded
+     つき）をタップすると開く（2026-12-07 本人指示）。 */
   const byPref = new Map();
   for (const a of areas) { const p = AREA_PREFECTURE[a] || 'その他'; if (!byPref.has(p)) byPref.set(p, []); byPref.get(p).push(a); }
   const jumpLinks = [];
   const regionHtml = [];
   let rIdx = 0;
+  let pIdx = 0;
   const regionBlock = (region, prefs) => {
-    const prefHtml = prefs.filter(p => byPref.has(p)).map(p => `<div class="area-pref"><h4 class="area-pref-head">${esc(p)}</h4>${byPref.get(p).map(areaButton).join('')}</div>`).join('');
+    const prefHtml = prefs.filter(p => byPref.has(p)).map(p => { const bodyId = `area-pref-body-${pIdx++}`; const list = byPref.get(p); return `<div class="area-pref"><h4 class="area-pref-head"><button type="button" class="area-pref-toggle" data-action="prefToggle" aria-expanded="false" aria-controls="${bodyId}"><span class="area-pref-name">${esc(p)}</span><span class="area-pref-meta">${list.length}エリア<span class="area-pref-caret" aria-hidden="true">▸</span></span></button></h4><div class="area-pref-body" id="${bodyId}" hidden>${list.map(areaButton).join('')}</div></div>`; }).join('');
     if (!prefHtml) return;
     const id = `area-region-${rIdx++}`;
     jumpLinks.push(`<button class="region-chip" data-action="regionJump" data-target="${id}">${esc(region)}</button>`);
@@ -619,13 +625,23 @@ renderDetail = function () {
      （2026-12-03 本人指示 FIX-20261203＋利用時間の繰り上げ：主要な情報が上。
      並びは優先度の高い順）。 */
   const others = facilityOthersHtml(spot);
+  const frame = affiliateFrameHtml(spot);
   const reportRow = '<section><p class="report-row">';
-  if (others && html.includes(reportRow)) html = html.replace(reportRow, others + reportRow);
+  if ((others || frame) && html.includes(reportRow)) html = html.replace(reportRow, others + frame + reportRow);
   return html;
 };
 /* 同じ施設の別スポット案内（2026-11-30 v69）：詳細を開いた施設に、別の用途で
    使えるスポットがあれば「この施設では他にも」として出す。出すのは公式確認済みの
    事実（true のもの）だけ。 */
+/* 行き先詳細の末尾の PR 枠（決定96）。リンク表（affiliate-links.js）に
+   そのスポットのリンクがある場合だけ出す。出し分けは行き先の分類ではなく
+   施設単位のリンクの有無で行う（設計: work/affiliate-design-20261216.md）。 */
+function affiliateFrameHtml(spot) {
+  if (typeof AFFILIATE_LINKS === 'undefined') return '';
+  const link = AFFILIATE_LINKS[spot.id];
+  if (!link || !link.url || !/^https:\/\//.test(link.url)) return ''; // https のリンクだけ出す（スキーム検証、関門指摘 2026-12-18）
+  return `<section class="affiliate-frame"><h2>PR｜チケット・予約のご案内</h2><p class="affiliate-note">チケットのリンクは広告です。リンク先で購入されると、運営に紹介料が入ります。</p><p class="affiliate-link"><a href="${esc(link.url)}" target="_blank" rel="noopener sponsored">${esc(link.label || 'チケット・予約を見る')}</a></p></section>`;
+}
 const FACILITY_FEATURE_LABELS = { nursing_room: '授乳室', diaper_table: 'おむつ交換台', toilet: 'トイレ', accessible_toilet: '多目的トイレ', kids_space: 'キッズスペース', workspace: '作業スペース', power_available: '電源', wifi_available: 'Wi-Fi', seating: '座席', luggage_storage: '荷物預かり', eating_allowed: '飲食可能' };
 function facilityOthersHtml(spot) {
   const others = SPOTS.filter(s => s.facility === spot.facility && s.id !== spot.id).map(s => {
@@ -1021,6 +1037,20 @@ if (typeof document !== 'undefined' && document.addEventListener) {
     if (!b) return;
     const el = document.getElementById(b.dataset.target);
     if (el) el.scrollIntoView({ behavior: 'auto', block: 'start' });
+  });
+}
+/* 都道府県の開閉（2026-12-07 本人指示）: エリア一覧は初期表示では都道府県
+   だけを出し、見出しのボタンを押すとその都道府県のエリアが開く。開閉状態は
+   aria-expanded で読み上げにも伝える。 */
+if (typeof document !== 'undefined' && document.addEventListener) {
+  document.addEventListener('click', ev => {
+    const b = ev.target && ev.target.closest && ev.target.closest('[data-action="prefToggle"]');
+    if (!b) return;
+    const body = document.getElementById(b.getAttribute('aria-controls'));
+    if (!body) return;
+    const open = body.hidden;
+    body.hidden = !open;
+    b.setAttribute('aria-expanded', String(open));
   });
 }
 /* ===== 入り口まわり ここまで ===== */
