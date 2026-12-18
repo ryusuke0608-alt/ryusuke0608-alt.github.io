@@ -241,3 +241,17 @@ button.origin-line{cursor:pointer;font:inherit;text-align:left}
 /* UIUXスキル試行（2026-12-16、mobile-native §5・§8）: タップ遅延の除去と、操作要素の長押し選択・コールアウト抑止。本文テキストは対象外（選択可能なまま） */
 button,a,[role="button"]{touch-action:manipulation}
 button,[role="button"]{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+
+/* 音声入力（2026-12-19 本人指示）: 検索欄の横のマイクボタン。聞き取り中は
+   「見つかりません」の赤系で示し、枠の広がりで知らせる。動きを減らす設定
+   （prefers-reduced-motion）では広がりのアニメーションを止める。
+   エリア絞り込み欄は従来どおり sticky にする（入力欄ではなく行ごと付く） */
+.voice-row{display:flex;gap:8px;align-items:stretch}
+.voice-row>input{flex:1;min-width:0}
+.voice-row .area-filter{position:static;margin:0}
+.area-filter-row{position:sticky;top:8px;z-index:6;margin:6px 0 8px}
+.voice-btn{flex:none;width:48px;min-height:48px;border:1px solid #b9c4ce;border-radius:8px;background:#fff;font-size:20px;line-height:1;padding:0;color:var(--ink)}
+.voice-btn.listening{background:#fce9e7;border-color:#9b352a;color:#9b352a;animation:voice-pulse 1.2s ease-in-out infinite}
+@keyframes voice-pulse{0%,100%{box-shadow:0 0 0 0 #9b352a38}50%{box-shadow:0 0 0 7px #9b352a00}}
+.voice-status{color:var(--muted);font-size:13px;line-height:1.55;margin:6px 0 0}
+@media (prefers-reduced-motion:reduce){.voice-btn.listening{animation:none}}

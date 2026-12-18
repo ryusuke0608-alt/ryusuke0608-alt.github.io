@@ -497,7 +497,7 @@ function renderOrigin() {
   const areaList = regionHtml.join('');
   const recentAreas = loadRecentAreas().filter(a => areas.includes(a));
   const recentHtml = recentAreas.length ? `<div class="recent-areas"><h3>最近使ったエリア</h3><div class="area-list">${recentAreas.map(areaButton).join('')}</div></div>` : '';
-  return `${renderHeader('場所から探す')}${state.originMessage ? `<p class="origin-message pad" role="status">${esc(state.originMessage)}</p>` : ''}<section class="home-routes"><div class="route-actions"><button class="secondary main" data-action="geolocate">📍 現在地で探す</button></div><p class="muted">位置情報はこの端末の中だけで使います。</p></section><section class="area-pick"><h2>エリアから選ぶ</h2><p class="muted">エリアを選ぶと、そのエリアの中心の駅の周辺から探します。</p><input type="search" id="areaFilter" class="area-filter" placeholder="エリア名・駅名で絞り込み" aria-label="エリアを絞り込む">${recentHtml}${jumpHtml}<div class="area-list area-list-grouped">${areaList}</div></section>${facilitySearchHtml()}`;
+  return `${renderHeader('場所から探す')}${state.originMessage ? `<p class="origin-message pad" role="status">${esc(state.originMessage)}</p>` : ''}<section class="home-routes"><div class="route-actions"><button class="secondary main" data-action="geolocate">📍 現在地で探す</button></div><p class="muted">位置情報はこの端末の中だけで使います。</p></section><section class="area-pick"><h2>エリアから選ぶ</h2><p class="muted">エリアを選ぶと、そのエリアの中心の駅の周辺から探します。</p><div class="voice-row area-filter-row"><input type="search" id="areaFilter" class="area-filter" placeholder="エリア名・駅名で絞り込み" aria-label="エリアを絞り込む">${voiceButtonHtml('areaFilter', '音声でエリア名を絞り込む')}</div><p class="voice-status" data-voice-status="areaFilter" role="status" hidden></p>${recentHtml}${jumpHtml}<div class="area-list area-list-grouped">${areaList}</div></section>${facilitySearchHtml()}`;
 }
 
 function card(spot, result) {
@@ -989,7 +989,7 @@ function centerName() {
   return o.label || '中心';
 }
 function facilitySearchHtml() {
-  return `<section class="facility-search"><h2>施設名で探す</h2><p class="muted">行きたい施設が決まっている人向けです。施設名を入れると、その施設を中心に周辺を探せます。</p><input type="search" id="facilitySearch" class="facility-search-input" placeholder="施設名を入力（例：イオンモール）" aria-label="施設名で探す"><div class="facility-candidates" id="facilityCandidates"></div></section>`;
+  return `<section class="facility-search"><h2>施設名で探す</h2><p class="muted">行きたい施設が決まっている人向けです。施設名を入れると、その施設を中心に周辺を探せます。</p><div class="voice-row"><input type="search" id="facilitySearch" class="facility-search-input" placeholder="施設名を入力（例：イオンモール）" aria-label="施設名で探す">${voiceButtonHtml('facilitySearch', '音声で施設名を入力')}</div><p class="voice-status" data-voice-status="facilitySearch" role="status" hidden></p><div class="facility-candidates" id="facilityCandidates"></div></section>`;
 }
 /* 施設名検索: 実データ（SPOTS）から施設の一覧を作り、名前の一部で候補を出す。
    候補には施設名＋エリア名を併記する。中心にできるのは、入口か代表点の
@@ -1027,6 +1027,72 @@ if (typeof document !== 'undefined' && document.addEventListener) {
         ? list.map(e => `<button class="facility-candidate" data-action="facilityPick" data-key="${esc(e.facility)}"><strong>${esc(e.facility)}</strong><small>${esc([...e.areas].map(a => a + 'エリア').join('、'))}</small></button>`).join('')
         : (ev.target.value.trim() ? '<p class="muted facility-none">見つかりませんでした。名称の一部でも探せます。</p>' : '');
     }
+  });
+}
+/* 音声入力（2026-12-19 本人指示）: 検索欄の横のマイクボタン。ブラウザ内蔵の
+   音声認識（SpeechRecognition）を使い、対応ブラウザでのみボタンを出す
+   （非対応では voiceButtonHtml が空文字を返し、ボタン自体が出ない）。
+   授乳・おむつ替えなど手が離せない場面でも施設名・エリア名を声で入れる
+   ためのもの。認識結果は通常の入力と同じ input イベントで流すので、
+   既存の検索（施設の候補表示・エリアの絞り込み）がそのまま動く。
+   許可拒否・聞き取り失敗のときは検索を壊さず、対象欄の下に短い案内を出す。 */
+function voiceCtor() {
+  if (typeof window === 'undefined') return null;
+  return window.SpeechRecognition || window.webkitSpeechRecognition || null;
+}
+function voiceButtonHtml(targetId, label) {
+  if (!voiceCtor()) return '';
+  return `<button type="button" class="voice-btn" data-action="voiceInput" data-target="${targetId}" aria-label="${label}" aria-pressed="false">🎤</button>`;
+}
+let voiceRec = null;
+let voiceTargetId = null;
+let voiceError = '';
+let voiceStopping = false;
+function voiceStatusEl(targetId) {
+  return (typeof document !== 'undefined' && document.querySelector) ? document.querySelector(`.voice-status[data-voice-status="${targetId}"]`) : null;
+}
+function voiceResetUi(message) {
+  if (typeof document === 'undefined' || !document.querySelectorAll) return;
+  document.querySelectorAll('.voice-btn').forEach(b => { b.classList.remove('listening'); b.setAttribute('aria-pressed', 'false'); });
+  if (voiceTargetId) { const p = voiceStatusEl(voiceTargetId); if (p) { p.textContent = message || ''; p.hidden = !message; } }
+}
+function voiceStart(targetId) {
+  const Ctor = voiceCtor(); if (!Ctor) return;
+  const input = document.getElementById(targetId); if (!input) return;
+  voiceTargetId = targetId; voiceError = ''; voiceStopping = false;
+  let rec;
+  try { rec = new Ctor(); } catch (e) { voiceResetUi('音声入力を利用できませんでした。'); voiceTargetId = null; return; }
+  voiceRec = rec;
+  rec.lang = 'ja-JP'; rec.interimResults = false; rec.continuous = false; rec.maxAlternatives = 1;
+  rec.onresult = ev => {
+    let text = '';
+    for (let i = 0; i < ev.results.length; i++) { const r = ev.results[i]; if (r && r[0]) text += r[0].transcript; }
+    const el = document.getElementById(voiceTargetId);
+    if (el && text) { el.value = text; el.dispatchEvent(new Event('input', { bubbles: true })); }
+  };
+  rec.onerror = ev => {
+    const code = ev && ev.error;
+    if (code === 'not-allowed' || code === 'service-not-allowed') voiceError = 'マイクの使用が許可されませんでした。ブラウザの設定でマイクを許可してから、もう一度お試しください。';
+    else if (code === 'no-speech') voiceError = '声が聞き取れませんでした。もう一度お試しください。';
+    else if (code === 'aborted') voiceError = '';
+    else voiceError = '音声入力を利用できませんでした。';
+    /* 案内は onend を待たずその場で出す（onend が発火しない実装でも案内が表示されるように） */
+    const p = voiceStatusEl(voiceTargetId); if (p && voiceError) { p.textContent = voiceError; p.hidden = false; }
+  };
+  rec.onend = () => { if (voiceRec !== rec) return; const msg = voiceError; voiceRec = null; voiceError = ''; voiceStopping = false; voiceResetUi(msg); voiceTargetId = null; };
+  /* 聞き取り中はボタンの見た目（listening）と aria-pressed で状態を示し、
+     対象欄の下にも文で出す（読み上げでも role="status" で伝わる） */
+  document.querySelectorAll('.voice-btn').forEach(b => { const on = b.dataset.target === targetId; b.classList.toggle('listening', on); b.setAttribute('aria-pressed', String(on)); });
+  const p = voiceStatusEl(targetId); if (p) { p.textContent = '聞き取り中です。話してください。'; p.hidden = false; }
+  try { rec.start(); } catch (e) { if (voiceRec === rec) { voiceRec = null; voiceResetUi('音声入力を利用できませんでした。'); voiceTargetId = null; } }
+}
+if (typeof document !== 'undefined' && document.addEventListener) {
+  document.addEventListener('click', ev => {
+    const b = ev.target && ev.target.closest && ev.target.closest('[data-action="voiceInput"]');
+    if (!b) return;
+    /* 聞き取り中にもう一度押したら止める（トグル）。停止処理中の連打は無視する */
+    if (voiceRec) { if (!voiceStopping) { voiceStopping = true; try { voiceRec.stop(); } catch (e) { /* stop 自体が失敗したら認識は終わったものとして状態を初期化する（以後ボタンが効かなくなるのを防ぐ。遅れて来た onend はガードで無効化される） */ voiceRec = null; voiceError = ''; voiceStopping = false; voiceResetUi(''); voiceTargetId = null; } } return; }
+    voiceStart(b.dataset.target);
   });
 }
 /* 地方ジャンプ: エリア選択の地方チップを押すと、その地方の見出しまで
