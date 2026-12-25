@@ -49,7 +49,7 @@ body:has(.results-stage){overflow:hidden;overscroll-behavior:none;overflow-ancho
 .chips-strip .chips{display:flex;flex-wrap:nowrap;gap:6px;padding:0;border-bottom:none;flex:0 0 auto}
 .chips-strip .chip{flex:0 0 auto}
 .chips-strip .quick-button{flex:0 0 auto;min-height:36px;white-space:nowrap;font-size:12px;padding:5px 8px}
-.sheet{position:absolute;left:0;right:0;bottom:0;z-index:600;height:76px;background:var(--cream);border-radius:18px 18px 0 0;box-shadow:0 -4px 18px #26312c33;display:flex;flex-direction:column;transition:height .25s ease}
+.sheet{position:absolute;left:0;right:0;bottom:0;z-index:600;height:76px;background:var(--cream);border-radius:18px 18px 0 0;box-shadow:0 -4px 18px #26312c33;display:flex;flex-direction:column;transition:height 150ms var(--ease-out)}
 .sheet.open{height:88%}
 .sheet.dragging{transition:none}
 .locate-btn{position:absolute;right:10px;bottom:88px;z-index:595;width:48px;height:48px;min-height:48px;border-radius:50%;border:1px solid var(--line);background:#fff;box-shadow:0 2px 10px #26312c33;color:var(--teal-dark);font-size:21px;line-height:1;display:grid;place-items:center;padding:0}.sheet-handle{display:flex;flex-direction:column;align-items:center;gap:2px;width:100%;min-height:56px;padding:8px 12px 6px;background:none;border:none;border-radius:18px 18px 0 0;touch-action:none;cursor:grab;color:var(--ink)}
@@ -255,3 +255,14 @@ button,[role="button"]{user-select:none;-webkit-user-select:none;-webkit-touch-c
 @keyframes voice-pulse{0%,100%{box-shadow:0 0 0 0 #9b352a38}50%{box-shadow:0 0 0 7px #9b352a00}}
 .voice-status{color:var(--muted);font-size:13px;line-height:1.55;margin:6px 0 0}
 @media (prefers-reduced-motion:reduce){.voice-btn.listening{animation:none}}
+
+/* フィードバックの動き（2026-12-19 本人決定「フィードバックの3点だけ入れる」、Gemini Neon の比較意見に基づく）:
+   装飾の動きは入れない。入れるのは (1) 押下反応の補完 (2) シート・モーダルの開閉 (3) 読み込み中表示 だけ。
+   いずれも transform / opacity のみ・200ms 以内。prefers-reduced-motion では既存の全停止ルールで自動オフ。 */
+.sheet.open{transition:height 200ms var(--ease-out)}
+a.secondary{transition:filter var(--dur-fast) var(--ease-out)}
+a.secondary:active{filter:brightness(.94)}
+@keyframes prompt-fade{from{opacity:0}to{opacity:1}}
+.origin-prompt-overlay{animation:prompt-fade 150ms var(--ease-out)}
+@keyframes spin-rotate{to{transform:rotate(360deg)}}
+.spinner{display:inline-block;width:14px;height:14px;margin-right:7px;border:2px solid #bcd8cf;border-top-color:var(--teal-dark);border-radius:50%;vertical-align:-2px;animation:spin-rotate .8s linear infinite}
