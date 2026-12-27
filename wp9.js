@@ -116,13 +116,26 @@ function attachSheet() {
   if (typeof document.querySelector !== 'function') return;
   const handle = document.querySelector('.sheet-handle'), sheet = document.getElementById('resultSheet'), stage = document.querySelector('.results-stage');
   if (!handle || !sheet || !stage || !handle.addEventListener) return;
-  let startY = null, startH = 0, moved = false;
+  let startY = null, startVisible = 0, moved = false;
   /* UIUXスキル試行（2026-12-16、apple-design §5 速度の引き継ぎ・§6 勢いの投影）:
      ドラッグ中の高さ方向の速度を記録し、離した時の開閉判定は現在位置ではなく
      投影した到達位置で行う。速度が取れない場合は従来どおり現在位置で判定する。 */
   let lastY = null, lastT = 0, velH = null;
   const nowMs = () => (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
-  handle.addEventListener('pointerdown', ev => { startY = ev.clientY; startH = sheet.getBoundingClientRect().height; moved = false; lastY = ev.clientY; lastT = nowMs(); velH = null; if (handle.setPointerCapture) { try { handle.setPointerCapture(ev.pointerId); } catch (e) {} } });
+  /* D-24（2026-12-27）: シートは height ではなく transform で駆動する。
+     要素の高さは 88% に固定し、見えている高さ = 要素の高さ − translateY 量。
+     現在の translateY 量は、stage の下端とシートの下端の差から取る
+     （取れない環境では開閉状態から推定する）。 */
+  const sheetVisibleNow = () => {
+    const sheetH = sheet.getBoundingClientRect().height;
+    const sr = sheet.getBoundingClientRect(), tr = stage.getBoundingClientRect();
+    if (typeof sr.bottom === 'number' && typeof tr.bottom === 'number' && isFinite(sr.bottom) && isFinite(tr.bottom)) return sheetH - (sr.bottom - tr.bottom);
+    return sheet.classList.contains('open') ? sheetH : 76;
+  };
+  /* 端を超えた分には抵抗を掛ける（ラバーバンド、D-24で同時採用） */
+  const RUBBER = 0.35;
+  const rubberClamp = (v, min, max) => v > max ? max + (v - max) * RUBBER : (v < min ? min + (v - min) * RUBBER : v);
+  handle.addEventListener('pointerdown', ev => { startY = ev.clientY; startVisible = sheetVisibleNow(); moved = false; lastY = ev.clientY; lastT = nowMs(); velH = null; if (handle.setPointerCapture) { try { handle.setPointerCapture(ev.pointerId); } catch (e) {} } });
   handle.addEventListener('pointermove', ev => {
     if (startY === null) return;
     const now = nowMs();
@@ -131,9 +144,10 @@ function attachSheet() {
     const dy = startY - ev.clientY;
     if (Math.abs(dy) > 4) moved = true;
     if (!moved) return;
-    const max = stage.getBoundingClientRect().height * 0.92;
+    const sheetH = sheet.getBoundingClientRect().height;
+    const visible = rubberClamp(startVisible + dy, 76, sheetH);
     sheet.classList.add('dragging');
-    sheet.style.height = Math.max(76, Math.min(max, startH + dy)) + 'px';
+    sheet.style.transform = 'translateY(' + (sheetH - visible) + 'px)';
   });
   const finish = () => {
     if (startY === null) return;
@@ -143,13 +157,14 @@ function attachSheet() {
     suppressSheetClick = true;
     setTimeout(() => { suppressSheetClick = false; }, 50);
     const stageH = stage.getBoundingClientRect().height;
-    const curH = sheet.getBoundingClientRect().height;
+    const sheetH = sheet.getBoundingClientRect().height;
+    const curVisible = sheetVisibleNow();
     /* 投影（apple-design §6）: 到達位置 = 現在位置 + 速度 × 0.998 / (1 − 0.998)。
        velH は高さ方向の速度（px/ms、上向き＝開く向きが正）。ほぼ静止なら現在位置で判定する。 */
     const hasVel = velH !== null && Math.abs(velH) > 0.05;
-    const projected = hasVel ? Math.max(76, Math.min(stageH * 0.92, curH + velH * (0.998 / (1 - 0.998)))) : curH;
+    const projected = hasVel ? Math.max(76, Math.min(sheetH, curVisible + velH * (0.998 / (1 - 0.998)))) : curVisible;
     sheetOpen = projected > stageH * 0.55;
-    sheet.style.height = '';
+    sheet.style.transform = '';
     sheet.classList.toggle('open', sheetOpen);
     handle.setAttribute('aria-expanded', String(sheetOpen));
     const label = handle.querySelector('.sheet-toggle'); if (label) label.textContent = sheetOpen ? '閉じる' : '一覧を広げる';
@@ -913,7 +928,15 @@ function showToast(message) {
   let t = document.getElementById('yasumiru-toast');
   if (!t) { t = document.createElement('div'); t.id = 'yasumiru-toast'; t.className = 'toast'; t.setAttribute('role', 'status'); document.body.appendChild(t); }
   t.textContent = message;
+  if (t.classList) {
+    t.classList.remove('toast-out');
+    t.classList.remove('show');
+    void t.offsetWidth; // 出現アニメーションを毎回はじめから再生するための再描画
+    t.classList.add('show');
+  }
   if (showToast._timer) clearTimeout(showToast._timer);
+  if (showToast._outTimer) clearTimeout(showToast._outTimer);
+  showToast._outTimer = setTimeout(() => { if (t.classList) t.classList.add('toast-out'); }, 1550);
   showToast._timer = setTimeout(() => { if (t.parentNode) t.parentNode.removeChild(t); }, 1800);
 }
 render = function () {
