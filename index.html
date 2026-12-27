@@ -14,27 +14,27 @@
   <meta property="og:url" content="https://sugumiru.net/">
   <meta property="og:image" content="https://sugumiru.net/ogp.png">
   <link rel="stylesheet" href="vendor/leaflet.css">
-  <link rel="stylesheet" href="style.css?v=110">
+  <link rel="stylesheet" href="style.css?v=111">
 </head>
 <body>
-  <main id="app" class="phone"></main>
+  <main id="app" class="phone"><div class="boot-skeleton"><p class="boot-catch">"したい"時に"使える"場所が"すぐ"見つかる。</p><p class="boot-loading"><span class="spinner" aria-hidden="true"></span>読み込んでいます…</p><div class="boot-grid" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span></div></div></main>
   <div id="sr-announcer" class="visually-hidden" aria-live="polite" role="status"></div>
-  <div id="boot-fallback" hidden><p>検索画面を開けませんでした。<a href="list.html">スポット一覧（簡易版）を見る</a></p></div>
-  <noscript><p>このサイトの検索画面にはJavaScriptが必要です。JavaScriptなしで見られる<a href="list.html">スポット一覧（簡易版）</a>も用意しています。</p></noscript>
+  <div id="boot-fallback" hidden><p>検索画面を開けませんでした。<a href="areas-index.html">エリア一覧を見る</a></p></div>
+  <noscript><style>.boot-skeleton{display:none}</style><p>このサイトの検索画面にはJavaScriptが必要です。JavaScriptなしで見られる<a href="areas-index.html">エリア一覧</a>も用意しています。</p></noscript>
   <!-- 受け皿は、画面の読み込みが終わってもアプリ本体が起動の印（__sugumiruBooted）を
        立てなかった場合だけ出す。読み込みの途中では出さない（遅い回線でアプリが
        正常に開いたのに受け皿だけ残る、という誤表示を防ぐため）。 -->
   <script>window.addEventListener('load',function(){setTimeout(function(){if(!window.__sugumiruBooted){document.getElementById('boot-fallback').hidden=false;}},8000);});</script>
   <script src="vendor/leaflet.js"></script>
-  <script src="sources.js"></script><script src="sources-p2.js"></script><script src="sources-p3.js"></script><script src="sources-p4.js"></script><script src="spots.js"></script><script src="spots-p2.js"></script><script src="spots-p3.js"></script><script src="spots-p4.js"></script><script src="spots-p5.js"></script><script src="spots-p6.js"></script><script src="spots-p7.js"></script><script src="spots-p8.js"></script><script src="spots-p9.js"></script><script src="spots-p10.js"></script><script src="spots-p11.js"></script><script src="spots-p12.js"></script><script src="spots-p13.js"></script>
+  <script src="spots.js"></script><script src="spots-p2.js"></script><script src="spots-p3.js"></script><script src="spots-p4.js"></script><script src="spots-p5.js"></script><script src="spots-p6.js"></script><script src="spots-p7.js"></script><script src="spots-p8.js"></script><script src="spots-p9.js"></script><script src="spots-p10.js"></script><script src="spots-p11.js"></script><script src="spots-p12.js"></script><script src="spots-p13.js"></script>
   <script src="locations.js"></script>
   <script src="photos.js"></script>
   <script src="cities.js?v=67"></script>
   <script src="member-config.js?v=68"></script>
   <script src="member.js?v=114"></script>
-  <script src="app.js?v=114"></script>
+  <script src="app.js?v=115"></script>
   <script src="affiliate-links.js"></script>
-  <script src="wp9.js?v=112"></script>
+  <script src="wp9.js?v=113"></script>
   <script src="analytics-config.js?v=105"></script>
   <script src="analytics.js?v=105"></script>
 </body>

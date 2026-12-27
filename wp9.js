@@ -9,6 +9,22 @@ const facilityMarkers = new Map();
    透明な大きい円。refreshMapOverlays 等で見た目のピンと一緒に消す。 */
 const facilityHitMarkers = new Map();
 const markerBaseStyles = new Map();
+/* ピンの判定の色と形（決定76、項目8b）: 判定A/B/Cは色だけに頼らず形でも区別する
+   （A=丸／B=三角／C=四角。色は従来どおり維持し、形と色の二重符号化にする）。
+   色を落としても（グレースケール）形だけで判定が読み分けられる。 */
+const PIN_COLORS = { A: '#1f6d58', B: '#a76617', C: '#546ba1' };
+const PIN_SHAPES = { A: 'circle', B: 'triangle', C: 'square' };
+function pinKindForItems(items) { return items.some(x => x.e.kind === 'A') ? 'A' : items.some(x => x.e.kind === 'B') ? 'B' : 'C'; }
+function pinIconHtml(kind, ent, selected) {
+  const size = (ent ? 32 : 24) + (selected ? 8 : 0);
+  return `<div class="pin-visual pin-visual-${ent ? 'ent' : 'fac'}${selected ? ' pin-selected' : ''}" style="width:${size}px;height:${size}px"><div class="pin-shape pin-shape-${PIN_SHAPES[kind]}" style="--pin-color:${PIN_COLORS[kind]}"></div></div>`;
+}
+function makePinIcon(kind, ent, selected) {
+  const L = window.L;
+  if (!L || typeof L.divIcon !== 'function') return null;
+  const size = (ent ? 32 : 24) + (selected ? 8 : 0);
+  return L.divIcon({ className: 'pin-div-icon', html: pinIconHtml(kind, ent, selected), iconSize: [size, size], iconAnchor: [size / 2, size / 2] });
+}
 let guideTargets = [];
 /* spotId → {sec, idx}: 結果リスト内での位置。ピンを押したとき、対象カードが
    初期表示（各セクション8件）の外にある場合に、そのセクションを広げてから
@@ -599,12 +615,13 @@ function candidateInRange(x) {
   const d = sortDistance(x.s);
   return d === null || d <= state.walkMinutes * 300;
 }
-/* ピン凡例（UIチェックリスト 8-2、決定48パッケージ1）: 結果画面の地図上に、
-   入口ピン／代表点ピンの意味を常設する。ピンの色は判定（A/B/C）で変わるため、
-   凡例の丸は色ではなく大きさと不透明度（入口＝大きく不透明／代表点＝小さく
-   半透明）の違いで示す。文言はポップアップ内の説明（pin-note）と揃えた。 */
+/* ピン凡例（UIチェックリスト 8-2、決定48パッケージ1＋決定76・項目8b）: 結果画面の
+   地図上に、ピンの意味を常設する。判定（A/B/C）は形（丸／三角／四角）と色の
+   二重符号化で示し、入口／代表点は大きさと不透明度（入口＝大きく不透明／代表点
+   ＝小さく半透明）で示す。文言はポップアップ内の説明（pin-note）と揃えた。 */
 function pinLegendHtml() {
-  return `<div class="pin-legend" aria-label="地図のピンの凡例"><span class="pin-legend-item"><span class="pin-dot pin-dot-entrance" aria-hidden="true"></span>入口の場所が確認済み</span><span class="pin-legend-item"><span class="pin-dot pin-dot-facility" aria-hidden="true"></span>施設の場所（入口は未確認）</span></div>`;
+  const shape = (kind, label) => `<span class="pin-legend-item"><span class="pin-legend-shape" aria-hidden="true"><span class="pin-shape pin-shape-${PIN_SHAPES[kind]}" style="--pin-color:${PIN_COLORS[kind]}"></span></span>${label}</span>`;
+  return `<div class="pin-legend" aria-label="地図のピンの凡例">${shape('A', '丸：条件に一致')}${shape('B', '三角：一部未確認')}${shape('C', '四角：条件を広げると候補')}<span class="pin-legend-item"><span class="pin-dot pin-dot-entrance" aria-hidden="true"></span>入口の場所が確認済み</span><span class="pin-legend-item"><span class="pin-dot pin-dot-facility" aria-hidden="true"></span>施設の場所（入口は未確認）</span></div>`;
 }
 function renderResults() {
   const i = INTENTS[state.intent], evaluated = candidateView();
@@ -698,10 +715,17 @@ function facilityOthersHtml(spot) {
    大きさと不透明度も変える（reading-notes の作法）。色分けは維持する。 */
 function selectFacilityMarker(facility) {
   for (const [f, m] of facilityMarkers) {
-    if (!m.setStyle) continue;
     const base = markerBaseStyles.get(f);
     if (!base) continue;
-    if (f === facility) { m.setStyle({ radius: base.radius + 6, weight: base.weight + 2, fillOpacity: 1 }); if (m.bringToFront) m.bringToFront(); }
+    const selected = f === facility;
+    /* divIconピン（項目8b）: アイコン自体を「選択時（拡大＋強調）」版へ差し替える。
+       circleMarker のフォールバック時は従来どおり setStyle で拡大する。 */
+    if (base.kind && typeof m.setIcon === 'function') {
+      const icon = makePinIcon(base.kind, base.ent, selected);
+      if (icon) { m.setIcon(icon); if (selected && m.bringToFront) m.bringToFront(); else if (typeof m.setZIndexOffset === 'function') m.setZIndexOffset(selected ? 1000 : 0); continue; }
+    }
+    if (!m.setStyle) continue;
+    if (selected) { m.setStyle({ radius: base.radius + 6, weight: base.weight + 2, fillOpacity: 1 }); if (m.bringToFront) m.bringToFront(); }
     else m.setStyle({ radius: base.radius, weight: base.weight, fillOpacity: base.fillOpacity });
   }
 }
@@ -805,21 +829,28 @@ function drawMapOverlays() {
   for (const [facility,items] of grouped) {
     const ent=FACILITY_ENTRANCES[facility], at=ent||FACILITY_POINTS[facility];
     if (!at) continue;
-    const color=items.some(x=>x.e.kind==='A')?'#1f6d58':items.some(x=>x.e.kind==='B')?'#a76617':'#546ba1';
+    const pinKind = pinKindForItems(items);
+    const color = PIN_COLORS[pinKind];
     const spotsHtml=items.map(x=>`<button class="map-spot" data-action="detail" data-id="${esc(x.s.id)}">${esc(x.s.name)} · ${x.e.kind==='A'?'条件に一致':x.e.kind==='B'?'一部未確認':'条件を広げると候補'}（タップで詳細）</button>`).join('');
     /* タップ当たり範囲（UIチェックリスト A1-3、決定48パッケージ1）: 見た目のピンの
        下に透明な大きい円を当たり判定専用に敷き、入口ピンで直径60px・代表点で
        52pxまで広げる。見た目（ピンの大きさ・色・不透明度）は変えない。 */
     const hitMarker = L.circleMarker([at.lat,at.lon],{radius:ent?30:26,stroke:false,fillColor:color,fillOpacity:0}).addTo(mapInstance);
     facilityHitMarkers.set(facility,hitMarker);
-    const marker=ent
-      ? L.circleMarker([at.lat,at.lon],{radius:16,color,fillColor:color,fillOpacity:.88,weight:3}).addTo(mapInstance)
-      : L.circleMarker([at.lat,at.lon],{radius:12,color,fillColor:color,fillOpacity:.55,weight:2.5}).addTo(mapInstance);
+    /* 見た目のピン（項目8b）: divIcon が使える環境では形つきピン（A=丸／B=三角／
+       C=四角）にし、使えない環境（テストスタブ等）では従来の circleMarker に落とす。
+       入口／代表点の区別（大きさ・不透明度）は両経路で維持する。 */
+    const pinIcon = typeof L.marker === 'function' ? makePinIcon(pinKind, !!ent, false) : null;
+    const marker = pinIcon
+      ? L.marker([at.lat,at.lon],{icon:pinIcon}).addTo(mapInstance)
+      : ent
+        ? L.circleMarker([at.lat,at.lon],{radius:16,color,fillColor:color,fillOpacity:.88,weight:3}).addTo(mapInstance)
+        : L.circleMarker([at.lat,at.lon],{radius:12,color,fillColor:color,fillOpacity:.55,weight:2.5}).addTo(mapInstance);
     marker.bindPopup(ent
       ? `<strong>${esc(facility)} 入口</strong><br>${spotsHtml}`
       : `<strong>${esc(facility)}</strong><br><span class="pin-note">施設の場所（入口は未確認）</span><br><span class="pin-note">入口の正確な位置は公式情報で確認できていません</span><br>${spotsHtml}`);
     facilityMarkers.set(facility,marker);
-    markerBaseStyles.set(facility, ent ? { radius: 16, weight: 3, fillOpacity: .88 } : { radius: 12, weight: 2.5, fillOpacity: .55 });
+    markerBaseStyles.set(facility, ent ? { radius: 16, weight: 3, fillOpacity: .88, kind: pinKind, ent: true } : { radius: 12, weight: 2.5, fillOpacity: .55, kind: pinKind, ent: false });
     const onPinClick = () => {
       selectFacilityMarker(facility);
       const first = items.map(x => x.s.id).find(id => document.getElementById(`card-${id}`));

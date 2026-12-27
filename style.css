@@ -266,3 +266,26 @@ a.secondary:active{filter:brightness(.94)}
 .origin-prompt-overlay{animation:prompt-fade 150ms var(--ease-out)}
 @keyframes spin-rotate{to{transform:rotate(360deg)}}
 .spinner{display:inline-block;width:14px;height:14px;margin-right:7px;border:2px solid #bcd8cf;border-top-color:var(--teal-dark);border-radius:50%;vertical-align:-2px;animation:spin-rotate .8s linear infinite}
+
+/* N5-1前半（2026-12-25）: 条件画面の件数見込み行 */
+.filter-count{margin:0 0 8px;font-size:13px;text-align:center;color:var(--ink)}
+
+/* 起動時の段階表示（パッケージ4第2段、2026-12-26）: データ読み込み完了後の初回描画で #app の中身ごと置き換わる */
+.boot-skeleton{padding:18px 16px 4px}.boot-skeleton .boot-catch{font-size:21px;font-weight:800;line-height:1.4;margin:0 0 10px;color:var(--teal-dark)}.boot-loading{color:var(--teal-dark);font-weight:700;font-size:14px;margin:0 0 16px}.boot-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}.boot-grid span{display:block;min-height:118px;border:1px solid var(--line);border-radius:18px;background:#fff}
+
+/* ピンの形区別（決定76・項目8b）: 判定A=丸／B=三角／C=四角。色と形の二重符号化。
+   グレースケールでも形だけで読み分けられる。入口=大きく不透明／代表点=小さく半透明は従来どおり。 */
+.pin-div-icon{background:transparent;border:none}
+.pin-visual{display:flex;align-items:center;justify-content:center}
+.pin-visual .pin-shape{width:82%;height:82%}
+.pin-visual-ent{opacity:.88}
+.pin-visual-fac{opacity:.55}
+.pin-visual.pin-selected{opacity:1}
+.pin-shape{display:block;background:var(--pin-color);box-sizing:border-box;border:2px solid #fff;box-shadow:0 1px 4px #26312c66}
+.pin-shape-circle{border-radius:50%}
+.pin-shape-square{border-radius:4px}
+.pin-shape-triangle{background:var(--pin-color);border:none;box-shadow:none;clip-path:polygon(50% 0,100% 100%,0 100%);filter:drop-shadow(0 1px 2px #26312c66)}
+.pin-visual.pin-selected .pin-shape-circle,.pin-visual.pin-selected .pin-shape-square{box-shadow:0 0 0 3px #fff,0 0 0 6px var(--pin-color)}
+.pin-visual.pin-selected .pin-shape-triangle{filter:drop-shadow(0 0 3px #26312c)}
+.pin-legend-shape{flex:none;width:14px;height:14px;display:inline-flex;align-items:center;justify-content:center}
+.pin-legend-shape .pin-shape{width:14px;height:14px;border-width:1.5px}
