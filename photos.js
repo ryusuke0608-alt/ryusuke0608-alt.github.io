@@ -18,4 +18,9 @@ const FACILITY_PHOTOS = {
   "千住ミルディス": {file:"Senju mildix I.jpg",license:"CC0",credit:"Saoyagi2"},
   "足立区立中央図書館": {file:"Adachi manabi-pia 2.jpg",license:"CC0",credit:"Saoyagi2"},
   "伊勢丹立川店": {file:"Isetan Tachikawa 0804.jpg",license:"CC BY-SA 3.0",credit:"User:ITA-ATU"},
+  "JR西高屋駅": {file:"西高屋駅 Nishitakaya Station - panoramio.jpg",license:"CC BY-SA 3.0",credit:"OS6"},
+  "御堂筋線 天王寺駅": {file:"御堂筋線天王寺駅ホーム.jpg",license:"CC0",credit:"小田急4000系ファン"},
+  "四日市市立博物館": {file:"四日市市立博物館.jpg",license:"CC BY-SA 3.0",credit:"Keitasort0613"},
+  "杉並公会堂": {file:"杉並区上荻 杉並公会堂 20250409.jpg",license:"CC BY 4.0",credit:"Mikagekawase"},
+  "アトレ大森": {file:"アトレ大森.jpg",license:"CC BY 4.0",credit:"Haya4"},
 };
