@@ -2,6 +2,9 @@
  *
  * 数えるのは4種類だけ：検索の集計・スポット詳細の閲覧数・サイト内
  * 検索ワード・流入元ドメイン。個人を識別する識別子は作らない。
+ * 検索と詳細閲覧には、到達率（初回検索→詳細閲覧、登録簿 項目24）を
+ * 数えるための印（first／reach）を付けることがある。印の状態は
+ * ページを開いている間のメモリだけに持ち、識別子は送らない。
  * Cookie・localStorage・sessionStorage は計測のために読み書きしない。
  * IP アドレスや端末・ブラウザの情報は送らない。位置情報（座標）は
  * 送らず、GPS・地図タップ起点の検索ではエリアも送らない（決定85 Q1）。
@@ -152,7 +155,7 @@
           else if (kind === 'B') { total++; }
         }
         var a = searchArea();
-        enqueue({
+        var ev = {
           type: 'search',
           area: a.area,
           origin_kind: a.originKind,
@@ -161,7 +164,12 @@
           result_total: total,
           result_matched: matched,
           zero: total === 0
-        });
+        };
+        /* 到達率の分母（項目24）：このページセッションで最初の検索にだけ
+           first の印を付ける。印はメモリ内だけの状態で付け、保存しない */
+        if (!sessFirstMarked) { ev.first = true; sessFirstMarked = true; }
+        sessSearched = true;
+        enqueue(ev);
       } catch (e) {}
     };
 
@@ -170,9 +178,23 @@
     api.trackSpotView = function (spotId) {
       try {
         if (typeof spotId !== 'string' || !/^[a-z0-9-]{1,128}$/.test(spotId)) return;
-        enqueue({ type: 'spot_view', spot_id: spotId });
+        var ev = { type: 'spot_view', spot_id: spotId };
+        /* 到達率の分子（項目24）：検索をした後に初めて詳細を開いたとき
+           だけ reach の印を付ける（1セッション最大1回） */
+        if (sessSearched && !sessReachMarked) { ev.reach = true; sessReachMarked = true; }
+        enqueue(ev);
       } catch (e) {}
     };
+
+    /* ===== 到達率（登録簿 項目24）のセッション内メモリ =====
+       「初回検索→詳細閲覧の到達率」を、個人を識別する値を一切作らずに
+       数えるための印。状態はページを開いている間のメモリだけに持ち、
+       Cookie・localStorage・sessionStorage には書かない（決定83の原則
+       どおり）。first／reach はどちらも1ページセッションに最大1回しか
+       付かないため、到達率 = reach の件数 / first の件数 で出せる。 */
+    var sessSearched = false;
+    var sessFirstMarked = false;
+    var sessReachMarked = false;
 
     /* ===== word_search（仕様書 第2.5項） ===== */
 
