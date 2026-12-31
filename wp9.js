@@ -52,15 +52,27 @@ function proceedPendingIntent() { if (!pendingIntent) return false; const p = pe
 function trackSearchAfterOriginChange() { if (state.screen === 'results') analyticsCall('trackSearch'); }
 /* フィードバックの動き（2026-12-19）: 現在地の取得中だけ、状態表示にスピナーを付けて
    「動いていること」を伝える（取得中以外のメッセージには付けない）。 */
+/* 現在地の許可を拒否済みの人向けの専用案内（2026-12-31、決定・文言は戦略側の確定版
+   work/geo-denied-wording-final-20261231.md。ブラウザは拒否済みの場合に許可ダイアログを
+   再表示できないため、許可し直す方法を見出し付きで案内する）。 */
+const GEO_DENIED_HEADING = '位置情報が許可されていません';
+const GEO_DENIED_MESSAGE = '現在地で探すには、ブラウザの設定でこのサイトの位置情報を許可にしてください。必要に応じてページを読み込み直してから、もう一度「現在地で探す」を押してください。エリアを選んで探すこともできます。';
 function originMessageHtml(cls) {
   if (!state.originMessage) return '';
+  if (state.originMessage === GEO_DENIED_MESSAGE) {
+    return `<div class="origin-message origin-denied${cls ? ' ' + cls : ''}" role="status"><h3>${esc(GEO_DENIED_HEADING)}</h3><p>${esc(state.originMessage)}</p></div>`;
+  }
   const spin = state.originMessage === '現在地を取得しています…' ? '<span class="spinner" aria-hidden="true"></span>' : '';
   return `<p class="origin-message${cls ? ' ' + cls : ''}" role="status">${spin}${esc(state.originMessage)}</p>`;
 }
 function renderOriginPrompt() {
   if (!pendingIntent) return '';
   const i = INTENTS[pendingIntent];
-  return `<div class="origin-prompt-overlay"><div class="origin-prompt" role="dialog" aria-modal="true" aria-labelledby="originPromptTitle"><h2 id="originPromptTitle">出発地点を設定してください</h2><p>「${esc(i.label)}」の場所は、出発地点から近い順に表示されます。先に出発地点を決めてください。</p>${originMessageHtml('')}<div class="origin-prompt-actions"><button class="primary" data-action="geolocate">現在地を使う</button><button class="secondary" data-action="manualOrigin">場所を選ぶ</button><button class="secondary" data-action="originPromptCancel">キャンセル</button></div><p class="muted">位置情報はこの画面の中だけで使います。</p></div></div>`;
+  /* 行き先は距離で絞らないため、「近い順」の表現を使わない（決定111） */
+  const lead = pendingIntent === 'destination'
+    ? `「${esc(i.label)}」の行き先は、距離では絞りません。出発地点は、現在地の都道府県と日帰り圏の目安を出すために使います。先に出発地点を決めてください。`
+    : `「${esc(i.label)}」の場所は、出発地点から近い順に表示されます。先に出発地点を決めてください。`;
+  return `<div class="origin-prompt-overlay"><div class="origin-prompt" role="dialog" aria-modal="true" aria-labelledby="originPromptTitle"><h2 id="originPromptTitle">出発地点を設定してください</h2><p>${lead}</p>${originMessageHtml('')}<div class="origin-prompt-actions"><button class="primary" data-action="geolocate">現在地を使う</button><button class="secondary" data-action="manualOrigin">場所を選ぶ</button><button class="secondary" data-action="originPromptCancel">キャンセル</button></div><p class="muted">位置情報はこの画面の中だけで使います。</p></div></div>`;
 }
 cycleQuickCondition = function (key) { const mode = state.filters[key] || 'off'; if (mode === 'must' && key !== 'walk' && !state.relaxed.has(key)) { state.relaxed.add(key); } else if (mode === 'must') { state.relaxed.delete(key); state.filters[key] = 'prefer'; if (key === 'price') state.priceMode = 'freePrefer'; } else if (mode === 'prefer') { state.filters[key] = 'off'; state.relaxed.delete(key); if (key === 'price') state.priceMode = 'includePaid'; } else { state.filters[key] = 'must'; if (key === 'price') state.priceMode = 'freeOnly'; } render(); };
 const wpChooseIntent = chooseIntent;
@@ -225,17 +237,44 @@ function walkEstimateMin(spot) {
 const wpCondValue = condValue;
 condValue = function (spot, key) {
   if (key !== 'walk') return wpCondValue(spot, key);
+  /* おでかけ探索 第1段（決定111、2026-12-31）: 行き先は徒歩条件の対象から
+     外す。INTENTS の定義（決定15）は work/test-destination.js の契約として
+     残し、実働層のここで無効化する（仕様記録
+     work/destination-explore-stage1-spec-20261231.md）。 */
+  if (state.intent === 'destination') return 'yes';
   const est = walkEstimateMin(spot);
   if (est === null) return 'unknown';
   return est <= state.walkMinutes ? 'yes' : 'no';
 };
 function distanceLabel(spot) {
   const wp = walkPoint(spot);
-  if (!wp) return '施設入口位置：未確認';
+  if (!wp) return '施設の場所：未確認';
   if (!state.origin) return '中心が未設定のため、距離は未確認';
   const d = haversine(state.origin, wp.at);
   const body = `直線約${Math.round(d / 10) * 10}m（徒歩約${Math.max(1, Math.round(d / 80))}分の目安`;
-  return wp.entrance ? `施設入口まで${body}）` : `施設の場所まで${body}・入口は未確認）`;
+  return wp.entrance ? `施設入口まで${body}）` : `施設の場所まで${body}）`;
+}
+/* 日帰り圏の目安（おでかけ探索 第1段、決定111）: 行き先の距離は括りで出す。
+   括りの境界 30km／80km は仮置き（本人の確定判断はまだ。仕様記録
+   work/destination-explore-stage1-spec-20261231.md）。直線距離で判定する。 */
+const DAY_TRIP_BOUNDS_KM = [30, 80];
+function dayTripLabel(spot) {
+  const wp = walkPoint(spot);
+  if (!wp) return '施設の場所：未確認';
+  if (!state.origin) return '中心が未設定のため、日帰り圏の目安は未確認';
+  const km = haversine(state.origin, wp.at) / 1000;
+  if (km < DAY_TRIP_BOUNDS_KM[0]) return `日帰り圏の目安：約${DAY_TRIP_BOUNDS_KM[0]}km圏内`;
+  if (km < DAY_TRIP_BOUNDS_KM[1]) return `日帰り圏の目安：約${DAY_TRIP_BOUNDS_KM[1]}km圏内`;
+  return `日帰り圏の目安：${DAY_TRIP_BOUNDS_KM[1]}kmより遠く`;
+}
+/* 行き先の並び（第1段）: 分類の定義順→名前順。距離は使わない。 */
+const DEST_CATEGORY_ORDER = Object.keys(DEST_CATEGORY_LABELS);
+function destCategoryIndex(spot) {
+  const i = DEST_CATEGORY_ORDER.indexOf(spot.facts && spot.facts.destination_category);
+  return i < 0 ? DEST_CATEGORY_ORDER.length : i;
+}
+function destCompare(p, q) {
+  return (destCategoryIndex(p.s) - destCategoryIndex(q.s)) || String(p.s.name).localeCompare(String(q.s.name), 'ja');
 }
 /* 「いま使える」判定（2026-11-27 UI改善セット）: 公式確認済みの営業時間が
    「9:00–17:00」のような単一の時間帯として読み取れる場合だけ、現在時刻と比べて
@@ -272,6 +311,11 @@ function candidateView() {
   const list = SPOTS.filter(supportsIntent).map(s => ({s, e: evaluate(s)})).filter(x => x.e.kind !== 'D');
   state._looseHidden = 0;
   if (!isLooseState() || list.length <= LOOSE_CAP) return list;
+  if (state.intent === 'destination') {
+    /* 行き先は上限で切るときも距離ではなく分類→名前順で切る（決定111） */
+    state._looseHidden = list.length - LOOSE_CAP;
+    return [...list].sort(destCompare).slice(0, LOOSE_CAP);
+  }
   const dec = list.map(x => ({ x, d: sortDistance(x.s) }));
   dec.sort((p, q) => ((p.d === null ? Infinity : p.d) - (q.d === null ? Infinity : q.d)));
   state._looseHidden = list.length - LOOSE_CAP;
@@ -448,6 +492,9 @@ function loadSortMode(){ try{ const v=localStorage.getItem('yasumiru.sortMode');
 function saveSortMode(){ try{ localStorage.setItem('yasumiru.sortMode', state.sortMode); }catch(e){} }
 if (!state.sortMode) state.sortMode = loadSortMode();
 function sortCandidates(list, mustDiscount) {
+  /* おでかけ探索 第1段（決定111）: 行き先の並びは分類の定義順→名前順。
+     距離と並び替えスイッチは使わない。 */
+  if (state.intent === 'destination') return [...list].sort(destCompare);
   // 2026-11-16 本人指示: 「できれば」に該当する候補を上位に表示する。ただし遠方の候補が近くの候補を
   // 追い越さないよう、一致1件あたり250m分の距離割引として並び替え専用の距離にだけ反映する（2026-11-08の並び順指示と両立させる）。
   // 2026-11-28 追加（シナリオテストの指摘）: 「条件に一致」以外の候補セクションでは、必須の該当数だけで
@@ -508,9 +555,9 @@ const AREA_PREFECTURE = {
   "伊勢崎":"群馬県","高崎":"群馬県","前橋":"群馬県","太田":"群馬県",
   "羽生":"埼玉県","浦和":"埼玉県","越谷":"埼玉県","宮沢湖":"埼玉県","熊谷":"埼玉県","志木":"埼玉県","春日部":"埼玉県","所沢":"埼玉県","上尾":"埼玉県","神川":"埼玉県","川越":"埼玉県","川口":"埼玉県","草加":"埼玉県","大宮":"埼玉県","谷塚":"埼玉県","秩父":"埼玉県","朝霞":"埼玉県","南浦和":"埼玉県","南鳩ヶ谷":"埼玉県","北本":"埼玉県","和光":"埼玉県","蕨":"埼玉県",
   "稲毛":"千葉県","浦安市":"千葉県","我孫子":"千葉県","君津":"千葉県","香取":"千葉県","市原":"千葉県","市川":"千葉県","酒々井":"千葉県","習志野市":"千葉県","松戸":"千葉県","千葉":"千葉県","船橋":"千葉県","津田沼":"千葉県","柏":"千葉県","本八幡":"千葉県","幕張":"千葉県","流山おおたかの森":"千葉県","佐倉":"千葉県","成田":"千葉県",
-  "綾瀬":"東京都","王子":"東京都","荻窪":"東京都","葛飾区":"東京都","蒲田":"東京都","吉祥寺":"東京都","錦糸町・押上":"東京都","駒込":"東京都","江戸川区":"東京都","江東区":"東京都","荒川区":"東京都","高田馬場":"東京都","高尾":"東京都","国分寺市":"東京都","国立市":"東京都","狛江市":"東京都","雑色":"東京都","三鷹市":"東京都","志村坂上":"東京都","自由が丘":"東京都","秋葉原":"東京都","渋谷":"東京都","小金井市":"東京都","小平市":"東京都","昭島":"東京都","上野":"東京都","新橋":"東京都","新橋・汐留":"東京都","新宿":"東京都","新小岩":"東京都","神田":"東京都","杉並区":"東京都","世田谷区":"東京都","西葛西":"東京都","西新橋":"東京都","西東京市":"東京都","赤羽":"東京都","赤坂":"東京都","仙川":"東京都","千歳烏山":"東京都","浅草":"東京都","巣鴨":"東京都","多摩センター":"東京都","代々木":"東京都","大井町":"東京都","大森":"東京都","大田区":"東京都","池袋":"東京都","中野区":"東京都","町田":"東京都","調布市":"東京都","東久留米市":"東京都","東京":"東京都","東村山市":"東京都","八王子":"東京都","八王子みなみ野":"東京都","八重洲":"東京都","板橋区":"東京都","品川":"東京都","品川区":"東京都","府中市":"東京都","文京区":"東京都","北千住":"東京都","目黒区":"東京都","門前仲町":"東京都","有楽町・銀座":"東京都","立川":"東京都","両国":"東京都","練馬区":"東京都","六本木":"東京都",
-  "あざみ野":"神奈川県","すすき野":"神奈川県","みなとみらい":"神奈川県","井土ヶ谷":"神奈川県","横須賀":"神奈川県","横浜駅":"神奈川県","横浜青葉":"神奈川県","海老名":"神奈川県","茅ヶ崎":"神奈川県","宮前平":"神奈川県","芹が谷":"神奈川県","戸塚":"神奈川県","厚木":"神奈川県","港南区":"神奈川県","港南台":"神奈川県","溝の口":"神奈川県","綱島":"神奈川県","小田原":"神奈川県","新横浜":"神奈川県","秦野":"神奈川県","瀬谷":"神奈川県","川崎":"神奈川県","相模原":"神奈川県","相模大野":"神奈川県","大和市":"神奈川県","鶴ヶ峰":"神奈川県","鶴見":"神奈川県","湯河原":"神奈川県","藤沢":"神奈川県","平塚":"神奈川県",
-  "佐渡":"新潟県","三条":"新潟県","女池":"新潟県","松崎":"新潟県","上越":"新潟県","新潟":"新潟県","新発田":"新潟県","長岡":"新潟県","槇尾":"新潟県",
+  "綾瀬":"東京都","王子":"東京都","荻窪":"東京都","葛飾区":"東京都","蒲田":"東京都","吉祥寺":"東京都","錦糸町・押上":"東京都","駒込":"東京都","江戸川区":"東京都","江東区":"東京都","荒川区":"東京都","高田馬場":"東京都","高尾":"東京都","国分寺市":"東京都","国立市":"東京都","狛江市":"東京都","雑色":"東京都","三鷹市":"東京都","志村坂上":"東京都","自由が丘":"東京都","秋葉原":"東京都","渋谷":"東京都","小金井市":"東京都","小平市":"東京都","昭島":"東京都","上野":"東京都","新橋":"東京都","新橋・汐留":"東京都","新宿":"東京都","新小岩":"東京都","神田":"東京都","杉並区":"東京都","世田谷区":"東京都","西葛西":"東京都","西新橋":"東京都","西東京市":"東京都","赤羽":"東京都","赤坂":"東京都","仙川":"東京都","千歳烏山":"東京都","浅草":"東京都","巣鴨":"東京都","多摩センター":"東京都","代々木":"東京都","大森":"東京都","大田区":"東京都","池袋":"東京都","中野区":"東京都","町田":"東京都","調布市":"東京都","東久留米市":"東京都","東京":"東京都","東村山市":"東京都","八王子":"東京都","八王子みなみ野":"東京都","八重洲":"東京都","板橋区":"東京都","品川":"東京都","品川区":"東京都","府中市":"東京都","文京区":"東京都","北千住":"東京都","目黒区":"東京都","門前仲町":"東京都","有楽町・銀座":"東京都","立川":"東京都","両国":"東京都","練馬区":"東京都","六本木":"東京都",
+  "あざみ野":"神奈川県","すすき野":"神奈川県","みなとみらい":"神奈川県","井土ヶ谷":"神奈川県","横須賀":"神奈川県","横浜駅":"神奈川県","横浜青葉":"神奈川県","海老名":"神奈川県","茅ヶ崎":"神奈川県","宮前平":"神奈川県","戸塚":"神奈川県","厚木":"神奈川県","港南区":"神奈川県","港南台":"神奈川県","溝の口":"神奈川県","綱島":"神奈川県","小田原":"神奈川県","新横浜":"神奈川県","秦野":"神奈川県","瀬谷":"神奈川県","川崎":"神奈川県","相模原":"神奈川県","相模大野":"神奈川県","大和市":"神奈川県","鶴ヶ峰":"神奈川県","鶴見":"神奈川県","湯河原":"神奈川県","藤沢":"神奈川県","平塚":"神奈川県",
+  "佐渡":"新潟県","三条":"新潟県","上越":"新潟県","新潟":"新潟県","新発田":"新潟県","長岡":"新潟県","槇尾":"新潟県",
   "魚津":"富山県","高岡":"富山県","富山":"富山県",
   "かほく":"石川県","金沢":"石川県","小松":"石川県","松任":"石川県","白山":"石川県","野々市":"石川県",
   "福井":"福井県",
@@ -586,10 +633,11 @@ function card(spot, result) {
      チップで「未確認」と出ている条件を要約行でも繰り返さない）。 */
   const missingShown = (result.missing || []).filter(m => !chipKeys.includes(m.key));
   const unresolved = missingShown.length ? condText(missingShown[0].key, missingShown[0].v) + (missingShown.length > 1 ? ' ほか' : '') : '';
-  return `<article id="card-${esc(spot.id)}" data-spot-id="${esc(spot.id)}" class="card state-${result.kind}"><div class="card-row"><div class="card-text"><div class="badge">${badge}</div>${openNow(spot) === true ? '<span class="open-now">● いま使える</span>' : ''}<span class="official-mark">✓ 公式情報のみ</span><h3>${esc(spot.name)}</h3>${spot.name!==spot.facility?`<p class="facility">${esc(spot.facility)}</p>`:''}${unresolved ? `<p class="alert">${esc(unresolved)}</p>` : ''}<div class="facts">${chipKeys.map(k => k==='category' ? `<span class="fact ${DEST_CATEGORY_LABELS[spot.facts.destination_category]?'yes':'unknown'}">${esc(DEST_CATEGORY_LABELS[spot.facts.destination_category]||'種類：未確認')}</span>` : `<span class="fact ${condValue(spot,k)}">${esc(condText(k,condValue(spot,k)))}</span>`).join('')}</div><p class="meta"><span class="dist">${esc(distanceLabel(spot))}</span>${!walkPoint(spot) && spot.area ? `<span class="area-name">${esc(spot.area)}エリア</span>` : ''}${spot.floor ? `<span class="floor">${esc(String(spot.floor))}</span>` : ''}</p></div>${cardPhotoHtml(spot)}</div><div class="card-actions"><button class="primary" data-action="detail" data-id="${esc(spot.id)}">詳しく見る</button>${(entrance(spot) || (typeof FACILITY_POINTS !== 'undefined' && FACILITY_POINTS[spot.facility])) ? `<button class="secondary" data-action="focusMap" data-id="${esc(spot.id)}">地図で見る</button>` : ''}</div></article>`;
+  return `<article id="card-${esc(spot.id)}" data-spot-id="${esc(spot.id)}" class="card state-${result.kind}"><div class="card-row"><div class="card-text"><div class="badge">${badge}</div>${openNow(spot) === true ? '<span class="open-now">● いま使える</span>' : ''}<h3>${esc(spot.name)}</h3>${spot.name!==spot.facility?`<p class="facility">${esc(spot.facility)}</p>`:''}${unresolved ? `<p class="alert">${esc(unresolved)}</p>` : ''}<div class="facts">${chipKeys.map(k => k==='category' ? `<span class="fact ${DEST_CATEGORY_LABELS[spot.facts.destination_category]?'yes':'unknown'}">${esc(DEST_CATEGORY_LABELS[spot.facts.destination_category]||'種類：未確認')}</span>` : `<span class="fact ${condValue(spot,k)}">${esc(condText(k,condValue(spot,k)))}</span>`).join('')}</div><p class="meta"><span class="dist">${esc(state.intent === 'destination' ? dayTripLabel(spot) : distanceLabel(spot))}</span>${!walkPoint(spot) && spot.area ? `<span class="area-name">${esc(spot.area)}エリア</span>` : ''}${spot.floor ? `<span class="floor">${esc(String(spot.floor))}</span>` : ''}</p></div>${cardPhotoHtml(spot)}</div><div class="card-actions"><button class="primary" data-action="detail" data-id="${esc(spot.id)}">詳しく見る</button>${(entrance(spot) || (typeof FACILITY_POINTS !== 'undefined' && FACILITY_POINTS[spot.facility])) ? `<button class="secondary" data-action="focusMap" data-id="${esc(spot.id)}">地図で見る</button>` : ''}</div></article>`;
 }
 function quickStrip() {
-  const keys = QUICK_CONDS[state.intent] || [];
+  /* 行き先では徒歩の項目を出さない（徒歩条件の対象外。決定111） */
+  const keys = (QUICK_CONDS[state.intent] || []).filter(k => !(state.intent === 'destination' && k === 'walk'));
   return keys.map(k => { const mode = state.filters[k] || 'off'; const relaxed = mode === 'must' && state.relaxed.has(k); if (k === 'price') { const cur = PRICE_MODE_WORDS[state.priceMode] + (relaxed ? '（未確認も含む）' : ''); const tap = mode === 'must' ? (relaxed ? 'タップで無料優先に変えます' : 'タップで、無料のみのまま、確認できていない場所も含めます') : mode === 'prefer' ? 'タップで有料も含むに変えます' : 'タップで無料のみに変えます'; return `<button class="quick-button mode-${mode}${relaxed ? ' relaxed' : ''}" data-action="quickCondition" data-key="price" aria-label="利用料金：${esc(cur)}。${esc(tap)}"><strong>利用料金</strong><span>${esc(cur)}</span></button>`; } const cur = relaxed ? '未確認も含む' : mode === 'must' ? '必須' : mode === 'prefer' ? 'できれば' : '指定しない'; const next = k === 'walk' ? (mode === 'must' ? 'できれば' : mode === 'prefer' ? '指定しない' : '必須') : relaxed ? 'できれば' : mode === 'must' ? '未確認も含む' : mode === 'prefer' ? '指定しない' : '必須'; const label = CONDS[k].label + (k === 'walk' ? ` ${state.walkMinutes}分` : ''); return `<button class="quick-button mode-${mode}${relaxed ? ' relaxed' : ''}" data-action="quickCondition" data-key="${k}" aria-label="${esc(label)}：${cur}。タップで${next}に変更"><strong>${esc(label)}</strong><span>${cur}</span></button>`; }).join('');
 }
 const SECTION_CAP = 100;
@@ -626,6 +674,7 @@ function candidateInRange(x) {
   // 距離の表示もなく並び、近くの候補と見分けがつかなかった）。距離が取れない場所は遠いと
   // 断定できないため残す。徒歩には「未確認も含む」の状態を持たせない（2026-12-22 本人決定：
   // 徒歩は必須／できれば／指定しないの3状態のみ。遠くの候補も見たい場合は「できれば」にする）。
+  if (state.intent === 'destination') return true;
   if (!state.origin || state.filters.walk !== 'must') return true;
   const d = sortDistance(x.s);
   return d === null || d <= state.walkMinutes * 300;
@@ -636,7 +685,30 @@ function candidateInRange(x) {
    ＝小さく半透明）で示す。文言はポップアップ内の説明（pin-note）と揃えた。 */
 function pinLegendHtml() {
   const shape = (kind, label) => `<span class="pin-legend-item"><span class="pin-legend-shape" aria-hidden="true"><span class="pin-shape pin-shape-${PIN_SHAPES[kind]}" style="--pin-color:${PIN_COLORS[kind]}"></span></span>${label}</span>`;
-  return `<div class="pin-legend" aria-label="地図のピンの凡例">${shape('A', '丸：条件に一致')}${shape('B', '三角：一部未確認')}${shape('C', '四角：条件を広げると候補')}<span class="pin-legend-item"><span class="pin-dot pin-dot-entrance" aria-hidden="true"></span>入口の場所が確認済み</span><span class="pin-legend-item"><span class="pin-dot pin-dot-facility" aria-hidden="true"></span>施設の場所（入口は未確認）</span></div>`;
+  return `<div class="pin-legend" aria-label="地図のピンの凡例">${shape('A', '丸：条件に一致')}${shape('B', '三角：一部未確認')}${shape('C', '四角：条件を広げると候補')}</div>`;
+}
+/* 都道府県ページのスラッグ（生成元 work/build-seo-pages.js の PREF_DEFS と一致させる） */
+const DEST_PREF_SLUGS = { '北海道': 'hokkaido', '青森県': 'aomori', '岩手県': 'iwate', '宮城県': 'miyagi', '秋田県': 'akita', '山形県': 'yamagata', '福島県': 'fukushima', '茨城県': 'ibaraki', '栃木県': 'tochigi', '群馬県': 'gunma', '埼玉県': 'saitama', '千葉県': 'chiba', '東京都': 'tokyo', '神奈川県': 'kanagawa', '新潟県': 'niigata', '富山県': 'toyama', '石川県': 'ishikawa', '福井県': 'fukui', '山梨県': 'yamanashi', '長野県': 'nagano', '岐阜県': 'gifu', '静岡県': 'shizuoka', '愛知県': 'aichi', '三重県': 'mie', '滋賀県': 'shiga', '京都府': 'kyoto', '大阪府': 'osaka', '兵庫県': 'hyogo', '奈良県': 'nara', '和歌山県': 'wakayama', '鳥取県': 'tottori', '島根県': 'shimane', '岡山県': 'okayama', '広島県': 'hiroshima', '山口県': 'yamaguchi', '徳島県': 'tokushima', '香川県': 'kagawa', '愛媛県': 'ehime', '高知県': 'kochi', '福岡県': 'fukuoka', '佐賀県': 'saga', '長崎県': 'nagasaki', '熊本県': 'kumamoto', '大分県': 'oita', '宮崎県': 'miyazaki', '鹿児島県': 'kagoshima', '沖縄県': 'okinawa' };
+/* 現在地の都道府県: 出発地点がエリアならそのエリアの都道府県、そうでなければ
+   最寄りエリアの都道府県で推定する（対応表 AREA_PREFECTURE はエリア単位で
+   集約済み＝県境またぎはエリアの代表都道府県。決定111） */
+function currentPrefecture() {
+  if (!state.origin) return null;
+  if (state.origin.kind === 'area' && AREA_PREFECTURE[state.origin.name]) return AREA_PREFECTURE[state.origin.name];
+  let best = null, bd = Infinity;
+  for (const [area, a] of Object.entries(AREA_ANCHORS)) { const d = haversine(state.origin, a); if (d < bd) { bd = d; best = area; } }
+  return best ? (AREA_PREFECTURE[best] || null) : null;
+}
+/* 都道府県から探す（おでかけ探索 第1段の導線）: 静的ページ
+   site/prefs/<県スラッグ>.html へつなぐ。件数は行き先スポットの実数。 */
+function destPrefNavHtml() {
+  const counts = new Map();
+  for (const s of SPOTS) { if (!isDestinationSpot(s)) continue; const p = AREA_PREFECTURE[s.area]; if (p) counts.set(p, (counts.get(p) || 0) + 1); }
+  const cur = currentPrefecture();
+  const prefOrder = AREA_REGIONS.flatMap(([, ps]) => ps);
+  const links = prefOrder.filter(p => counts.has(p)).map(p => `<a class="option" href="./prefs/${DEST_PREF_SLUGS[p]}.html">${esc(p)}の行き先（${counts.get(p)}件）→</a>`).join('');
+  const curLink = cur && counts.has(cur) ? `<div class="options"><a class="option" href="./prefs/${DEST_PREF_SLUGS[cur]}.html">現在地の都道府県：${esc(cur)}の行き先（${counts.get(cur)}件）→</a></div>` : '';
+  return `<section class="dest-pref-nav"><h2>都道府県から探す</h2><p class="muted">都道府県を選ぶと、その都道府県の行き先を種類ごとに全件見られます（距離では絞りません）。</p>${curLink}<details><summary>都道府県の一覧から選ぶ</summary><div class="options">${links}</div></details></section>`;
 }
 function renderResults() {
   const i = INTENTS[state.intent], evaluated = candidateView();
@@ -649,10 +721,12 @@ function renderResults() {
   const scopeLabel = state.filters.walk === 'off' ? '全エリア' : state.filters.walk === 'prefer' ? `全エリア（徒歩${state.walkMinutes}分を目安）` : `徒歩${state.walkMinutes}分圏内`;
   const intentItems = Object.entries(INTENTS).filter(([id]) => !state.hiddenIntents.has(id)).map(([id, it]) => `<button class="intent-chip${id === state.intent ? ' active' : ''}" data-action="intent" data-id="${id}" aria-pressed="${id === state.intent}">${it.icon} ${esc(it.label)}</button>`).join('');
   let html = `<div class="results-stage"><div id="map" class="map results-map" aria-label="周辺スポットの地図"></div><button class="icon-btn back-float" data-action="back" aria-label="戻る">←</button><div class="offscreen-guides" id="offscreenGuides"></div>${pinLegendHtml()}${state.origin ? `<button class="locate-btn" data-action="recenter" aria-label="${esc(centerName())}に戻る" title="${esc(centerName())}に戻る">◎</button>` : ''}<div class="bottom-ops"><button class="origin-line" data-action="manualOrigin" aria-label="中心を変える（現在：${esc(centerName())}）">📍 ${esc(centerName())}</button><div class="ops-row"><button class="intent-select" data-action="intentMenu" aria-expanded="${intentMenuOpen}" aria-haspopup="true" aria-label="目的を切り替える（現在：${esc(i.label)}）">${i.icon} ${esc(i.label)}<span class="caret" aria-hidden="true">▾</span></button><button class="top-btn" data-action="filter">条件</button></div><div class="intent-menu" id="intentMenu"${intentMenuOpen ? '' : ' hidden'} role="group" aria-label="目的を選ぶ">${intentItems}</div><div class="options-bar"><div class="chips-strip">${quickStrip()}${stripChips()}</div></div></div>`;
-  const wi = a.length <= 3 ? widenInfo(a.length) : null;
-  const walkStepper = `<div class="walk-stepper" role="group" aria-label="徒歩の分数を変える"><span class="walk-stepper-label">徒歩</span>${[5, 10, 15].map(n => `<button class="walk-step${n === state.walkMinutes ? ' active' : ''}" data-action="walkSet" data-minutes="${n}" aria-pressed="${n === state.walkMinutes}">${n}分</button>`).join('')}</div>`;
-  const sortSwitch = `<div class="sort-switch" role="group" aria-label="並び替え"><span class="walk-stepper-label">並び替え</span>${[['recommended', 'おすすめ順'], ['distance', '近い順']].map(([m, label]) => `<button class="walk-step${state.sortMode === m ? ' active' : ''}" data-action="sortSet" data-mode="${m}" aria-pressed="${state.sortMode === m}">${label}</button>`).join('')}</div>`;
-  html += `<div class="sheet${sheetOpen ? ' open' : ''}" id="resultSheet"><button class="sheet-handle" data-action="toggleSheet" aria-expanded="${sheetOpen}"><span class="grip" aria-hidden="true"></span><span class="sheet-count">${i.icon} ${esc(i.label)}：条件に一致 ${a.length}件／未確認の候補 ${b.length + c.length}件</span><span class="sheet-toggle">${sheetOpen ? '閉じる' : '一覧を広げる'}</span></button><div class="sheet-body" id="sheetBody"><div class="result-head"><div><small>📍 ${esc(centerName())}</small><small class="count-note">公式情報で『必須』の条件を確認できた場所は『条件に一致』、確認できていない場所は下の候補に分けて表示します。</small>${state._looseHidden ? `<small class="count-note">条件が未指定のため、近い順に${LOOSE_CAP}件まで表示しています（ほかに${state._looseHidden}件）。</small>` : ''}<small class="sort-note">${state.sortMode === 'distance' ? '並び順：「条件に一致」と候補、それぞれの中で中心から近い順に並べています' : '並び順：「条件に一致」は必須の多い順、候補は近い順（必須も換算、同点は必須の多い順）。「できれば」は両区分とも近さに換算'}</small></div>${walkStepper}${sortSwitch}</div>${wi ? `<div class="options widen-hint"><button class="option" data-action="walkSet" data-minutes="${wi.next}">徒歩${wi.next}分に広げると、条件に一致があと${wi.add}件あります →</button></div>` : ''}`;
+  const isDest = state.intent === 'destination';
+  const wi = !isDest && a.length <= 3 ? widenInfo(a.length) : null;
+  const walkStepper = isDest ? '' : `<div class="walk-stepper" role="group" aria-label="徒歩の分数を変える"><span class="walk-stepper-label">徒歩</span>${[5, 10, 15].map(n => `<button class="walk-step${n === state.walkMinutes ? ' active' : ''}" data-action="walkSet" data-minutes="${n}" aria-pressed="${n === state.walkMinutes}">${n}分</button>`).join('')}</div>`;
+  const sortSwitch = isDest ? '' : `<div class="sort-switch" role="group" aria-label="並び替え"><span class="walk-stepper-label">並び替え</span>${[['recommended', 'おすすめ順'], ['distance', '近い順']].map(([m, label]) => `<button class="walk-step${state.sortMode === m ? ' active' : ''}" data-action="sortSet" data-mode="${m}" aria-pressed="${state.sortMode === m}">${label}</button>`).join('')}</div>`;
+  html += `<div class="sheet${sheetOpen ? ' open' : ''}" id="resultSheet"><button class="sheet-handle" data-action="toggleSheet" aria-expanded="${sheetOpen}"><span class="grip" aria-hidden="true"></span><span class="sheet-count">${i.icon} ${esc(i.label)}：条件に一致 ${a.length}件／未確認の候補 ${b.length + c.length}件</span><span class="sheet-toggle">${sheetOpen ? '閉じる' : '一覧を広げる'}</span></button><div class="sheet-body" id="sheetBody"><div class="result-head"><div><small>📍 ${esc(centerName())}</small><small class="count-note">公式情報で『必須』の条件を確認できた場所は『条件に一致』、確認できていない場所は下の候補に分けて表示します。</small>${state._looseHidden ? `<small class="count-note">${isDest ? `条件が未指定のため、種類ごと・名前順に${LOOSE_CAP}件まで表示しています（ほかに${state._looseHidden}件）。都道府県ごとの全件は下の「都道府県から探す」から見られます。` : `条件が未指定のため、近い順に${LOOSE_CAP}件まで表示しています（ほかに${state._looseHidden}件）。`}</small>` : ''}<small class="sort-note">${isDest ? '並び順：行き先は種類ごと・名前順に並べています（距離では並べ替えません）' : state.sortMode === 'distance' ? '並び順：「条件に一致」と候補、それぞれの中で中心から近い順に並べています' : '並び順：「条件に一致」は必須の多い順、候補は近い順（必須も換算、同点は必須の多い順）。「できれば」は両区分とも近さに換算'}</small></div>${walkStepper}${sortSwitch}</div>${wi ? `<div class="options widen-hint"><button class="option" data-action="walkSet" data-minutes="${wi.next}">徒歩${wi.next}分に広げると、条件に一致があと${wi.add}件あります →</button></div>` : ''}`;
+  if (isDest) html += destPrefNavHtml();
   if (!total) { const uncovered = uncoveredZeroHtml(); html += uncovered || `<section class="zero"><h2>条件に一致する場所は見つかりませんでした。</h2><p>条件を緩めるか、リセットして探し直してください。</p>${relaxOptions()}<div class="options"><button class="option" data-action="manualOrigin">中心地点・エリアを変える →</button><button class="option" data-action="resetFilters">条件をリセットする →</button></div></section>`; }
   else {
     if (noTrusted) html += `<section class="zero"><h2>条件に一致する場所は見つかりませんでした。</h2><p>未確認の候補は別に表示します。条件を広げる場合は、変更内容を選んでください。</p>${relaxOptions()}</section>`;
@@ -675,17 +749,21 @@ function relaxOptions() {
   return options.length ? `<div class="options">${options.join('')}</div>` : '<p class="muted">追加で広げられる条件はありません。</p>';
 }
 renderFilter = function () {
-  return wp8Filter();
+  const html = wp8Filter();
+  if (state.intent !== 'destination') return html;
+  /* 行き先では徒歩の行（徒歩圏内の扱い・徒歩の分数）を出さない
+     （徒歩条件の対象外。決定111）。readFilterDraftFromDom は walkRange が
+     無くても動く作り（値が無い場合は下書きの値を保持）ため、行を消しても
+     読み取りは壊れない。 */
+  return html
+    .replace(/<label class="filter-row"><span>徒歩圏内の扱い<\/span>.*?<\/label>/, '')
+    .replace(/<label class="filter-row"><span>徒歩の分数<\/span>.*?<\/label>/, '');
 };
 renderDetail = function () {
   const spot = SPOTS.find(s => s.id === state.spotId);
   if (!spot) return renderResults();
   let html = wp8Detail();
-  html = html.replace(`<p>${esc(spot.walk.label)}（施設入口まで。館内移動は含みません）</p>`, `<p>${esc(distanceLabel(spot))}</p>`);
-  if (!entrance(spot) && walkPoint(spot)) {
-    const dp = `<p>${esc(distanceLabel(spot))}</p>`;
-    if (html.includes(dp)) html = html.replace(dp, dp + '<p class="muted">入口は未確認：入口の正確な位置は公式情報で確認できていないため、距離は施設の場所までの目安です。</p>');
-  }
+  html = html.replace(`<p>${esc(spot.walk.label)}（施設入口まで。館内移動は含みません）</p>`, `<p>${esc(isDestinationSpot(spot) ? dayTripLabel(spot) : distanceLabel(spot))}</p>`);
   const titleEnd = `<p>${esc(spot.facility)}</p></div>`;
   /* 行き先スポットは name＝施設名のため、詳細タイトルで施設名が2行出る。
      app.js 側で同値の場合は施設名の行自体を出さなくなった（Codex関門
@@ -863,7 +941,7 @@ function drawMapOverlays() {
         : L.circleMarker([at.lat,at.lon],{radius:12,color,fillColor:color,fillOpacity:.55,weight:2.5}).addTo(mapInstance);
     marker.bindPopup(ent
       ? `<strong>${esc(facility)} 入口</strong><br>${spotsHtml}`
-      : `<strong>${esc(facility)}</strong><br><span class="pin-note">施設の場所（入口は未確認）</span><br><span class="pin-note">入口の正確な位置は公式情報で確認できていません</span><br>${spotsHtml}`);
+      : `<strong>${esc(facility)}</strong><br>${spotsHtml}`);
     facilityMarkers.set(facility,marker);
     markerBaseStyles.set(facility, ent ? { radius: 16, weight: 3, fillOpacity: .88, kind: pinKind, ent: true } : { radius: 12, weight: 2.5, fillOpacity: .55, kind: pinKind, ent: false });
     const onPinClick = () => {
@@ -1034,7 +1112,7 @@ function useGeolocation() {
     gpsRenderedOrigin = { lat: latitude, lon: longitude };
     const following = startGpsWatch();
     state.originMessage=following?'現在地を中心に設定しました。移動すると自動で更新されます。':'現在地を中心に設定しました。'; const proceededGeo = proceedPendingIntent(); if (!proceededGeo) { if (state.screen === 'origin') back(); else render(); trackSearchAfterOriginChange(); }
-  }, () => { if (mySeq !== gpsRequestSeq) return; state.originMessage='現在地を取得できませんでした（位置情報が許可されていないか、電波の届きにくい場所の可能性があります）。エリアを選ぶと、その周辺から探せます。'; enter('origin'); }, {enableHighAccuracy:false,timeout:8000,maximumAge:0});
+  }, (err) => { if (mySeq !== gpsRequestSeq) return; if (err && err.code === 1) { /* PERMISSION_DENIED: 拒否済みの人には専用案内を出す */ state.originMessage=GEO_DENIED_MESSAGE; } else { state.originMessage='現在地を取得できませんでした（位置情報が許可されていないか、電波の届きにくい場所の可能性があります）。エリアを選ぶと、その周辺から探せます。'; } enter('origin'); }, {enableHighAccuracy:false,timeout:8000,maximumAge:0});
 }
 app.addEventListener('click', ev => {
   const sbtn = ev.target.closest('[data-action="settings"],[data-action="toggleIntent"]');
