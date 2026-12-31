@@ -152,6 +152,24 @@
     return FAVORITE_PURPOSES.indexOf(value) >= 0 ? value : null;
   }
 
+  /* 「興味のあるおでかけ」（登録簿 項目26・決定104）の取りうる値。行き先
+     12分類のキー（app.js の DEST_CATEGORY_LABELS の定義順）と同じ列挙。
+     データベース側にも同じ列挙のチェック制約がある
+     （interest-categories-apply.sql）。保存の形は分類キーの配列で、
+     想定外の値と重複は取り除き、定義順にそろえる。1つも無い場合は
+     未設定（null）として扱う（favorite_purpose と同じ扱い）。 */
+  var INTEREST_CATEGORIES = [
+    "PARK", "MUSEUM", "INDOOR_PLAY", "NATURE", "GARDEN", "HISTORY",
+    "ZOO", "EXPERIENCE", "THEME_PARK", "AQUARIUM", "ROADSIDE_MARKET", "ONSEN"
+  ];
+  function normalizeInterestCategories(value) {
+    if (!Array.isArray(value)) return null;
+    var chosen = INTEREST_CATEGORIES.filter(function (key) {
+      return value.indexOf(key) >= 0;
+    });
+    return chosen.length ? chosen : null;
+  }
+
   function requireUser(client) {
     return client.auth.getUser().then(function (res) {
       if (!res.data || !res.data.user) throw new Error("not_signed_in");
@@ -634,19 +652,36 @@
       });
     },
 
-    /* 自分のプロフィールを読む（RLS で本人の行だけが返る） */
+    /* 自分のプロフィールを読む（RLS で本人の行だけが返る）。
+       interest_categories 列は適用 SQL（interest-categories-apply.sql）を
+       本人が実行して初めて存在するため、未適用の間は列なしで読み直し、
+       興味は未設定として扱う（適用前に失敗するのは保存だけ、という
+       項目26の設計。列がある状態での読み直しはしない） */
     getProfile: function () {
       return loadClient().then(function (client) {
         return requireUser(client).then(function (user) {
-          return client
-            .from("profiles")
-            .select("user_id, login_id, nickname, city_code, gender, age_band, favorite_purpose, created_at, updated_at")
-            .eq("user_id", user.id)
-            .maybeSingle()
-            .then(function (res) {
-              if (res.error) throw res.error;
-              return res.data;
+          function read(columns) {
+            return client
+              .from("profiles")
+              .select(columns)
+              .eq("user_id", user.id)
+              .maybeSingle();
+          }
+          return read("user_id, login_id, nickname, city_code, gender, age_band, favorite_purpose, interest_categories, created_at, updated_at").then(function (res) {
+            if (!res.error) return res.data;
+            /* 列なしで読み直すのは、エラーが「列が無い」ことを示す場合だけ
+               （PostgREST の PGRST204／PG の 42703／列名を含む文面）。
+               通信エラーなど他の失敗では読み直さず、そのまま失敗として扱う
+               （列がある環境で興味だけ欠けた読みを成功扱いにしないため。
+               Codex関門 2026-12-31 evening 第1回の中指摘） */
+            var msg = (res.error && res.error.message) || '';
+            var columnMissing = res.error && (res.error.code === 'PGRST204' || res.error.code === '42703' || msg.indexOf('interest_categories') >= 0);
+            if (!columnMissing) throw res.error;
+            return read("user_id, login_id, nickname, city_code, gender, age_band, favorite_purpose, created_at, updated_at").then(function (res2) {
+              if (res2.error) throw res2.error;
+              return res2.data;
             });
+          });
         });
       });
     },
@@ -670,7 +705,7 @@
       });
     },
 
-    /* 自分のプロフィールを書く。属性4項目と「よく使う用途」は任意（未設定は null）。
+    /* 自分のプロフィールを書く。属性4項目と「よく使う用途」「興味のあるおでかけ」は任意（未設定は null）。
        login_id は登録時に決める識別子のため、ここでは変更しない
        （許可リストに入れない。段5再レビュー指摘・中3）。
        書き込みは既存行への update とする。upsert だと、login_id を含まない
@@ -688,13 +723,15 @@
             return Promise.reject(new Error("user_mismatch"));
           }
           var row = {};
-          ["nickname", "city_code", "gender", "age_band", "favorite_purpose"].forEach(
+          ["nickname", "city_code", "gender", "age_band", "favorite_purpose", "interest_categories"].forEach(
             function (key) {
               if (key in fields) {
                 row[key] =
                   key === "favorite_purpose"
                     ? normalizeFavoritePurpose(fields[key])
-                    : fields[key];
+                    : key === "interest_categories"
+                      ? normalizeInterestCategories(fields[key])
+                      : fields[key];
               }
             }
           );
