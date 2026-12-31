@@ -13,7 +13,7 @@ a:focus-visible{outline:3px solid #b57708;outline-offset:2px}
 .brand{height:48px;width:auto;display:flex;align-items:center;gap:8px;color:#fff}
 .brand-mark{width:30px;height:36px;stroke:currentColor;fill:none;stroke-width:3.3;stroke-linecap:round;stroke-linejoin:round}
 .brand-name{font-size:1.25rem;font-weight:850;line-height:1.05;letter-spacing:.04em}
-.brand-name small{display:block;text-align:center;font-size:0.5625rem;letter-spacing:.18em;margin-top:3px}
+.brand-name small{display:block;text-align:center;font-size:0.75rem;letter-spacing:.18em;margin-top:3px}
 .top h1{font-size:1.75rem;line-height:1.25;margin:22px 0 0;font-weight:800;letter-spacing:.02em}
 .heading-rule{height:3px;width:58px;background:#fff;border-radius:5px;margin-top:8px}
 .main{padding:24px 24px 0}
