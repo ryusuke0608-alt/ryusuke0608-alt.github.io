@@ -170,11 +170,94 @@
     return chosen.length ? chosen : null;
   }
 
+  /* interest_categories 列が無いことを示すエラーかどうか（PostgREST の
+     PGRST204／PG の 42703／列名を含む文面）。読み（getProfile）と書き
+     （updateProfile）の列なしフォールバックで発動条件をそろえるための
+     共通判定（Codex関門 2026-12-31 evening 第1回の中指摘の基準） */
+  function isInterestColumnMissingError(err) {
+    if (!err) return false;
+    var msg = err.message || "";
+    return (
+      err.code === "PGRST204" ||
+      err.code === "42703" ||
+      msg.indexOf("interest_categories") >= 0
+    );
+  }
+
   function requireUser(client) {
     return client.auth.getUser().then(function (res) {
       if (!res.data || !res.data.user) throw new Error("not_signed_in");
       return res.data.user;
     });
+  }
+
+  /* ---------------- 登録の引き継ぎデータ（ユーザーメタデータ） ----------------
+     登録フォームの入力内容を、メール確認をまたいで引き継ぐための置き場所。
+     端末内（localStorage）の控えは登録したブラウザでしか見えないため、
+     認証基盤のユーザーメタデータにも同じ内容を載せ、確認リンクを別の
+     ブラウザやアプリで開いても引き継げるようにする（U-1 実地テストの
+     指摘2への構造改善、2026-12-31）。
+     メタデータは輸送専用で、同意の記録の正本は従来どおり consents 表の
+     行とする（completeRegistration が、現在の版との一致・本人照合・
+     利用目的を設定からの取得、という関門を通して書く）。メタデータは
+     利用者自身が updateUser で書き換えられる場所にあるため、それ単独を
+     同意の証跡とはしない。端末内の控えも利用者が書き換え可能であり、
+     証跡の強さは従来と同等。同意の成立時点も従来どおり、完了処理が
+     consents へ記録した時点とする（輸送側の consentedAt はフォームを
+     送信した時刻の参考情報で、consents へは書かない）。
+     パスワード等の機微情報は絶対に含めない。 */
+  var PENDING_METADATA_KEY = "sugumiru_pending_registration";
+  /* 輸送する項目は端末内の控え（app.js の savePendingRegistration）と
+     同じ範囲に、同意を送信した時刻を加えたもの。利用目的のコードは
+     載せない（完了処理が設定から取るのが正で、輸送側に持つとどちらが
+     正か曖昧になるため） */
+  var PENDING_CARRY_FIELDS = [
+    "loginId", "nickname", "cityCode", "gender", "ageBand",
+    "favoritePurpose", "policyVersion", "consentedAt"
+  ];
+
+  function buildPendingRegistrationPayload(params) {
+    var keep = {};
+    PENDING_CARRY_FIELDS.forEach(function (key) {
+      if (key !== "consentedAt" && params[key] !== undefined) {
+        keep[key] = params[key];
+      }
+    });
+    keep.consentAgreed = true;
+    keep.consentedAt = new Date().toISOString();
+    return keep;
+  }
+
+  /* ユーザーメタデータから引き継ぎデータを取り出す。形が合わない・
+     同意フラグが無いものは引き継ぎとして扱わない。引き継ぎ先の本人は、
+     メタデータが載っている認証ユーザー自身（user.id）とする */
+  function extractPendingRegistration(user) {
+    if (!user || !user.user_metadata) return null;
+    var raw = user.user_metadata[PENDING_METADATA_KEY];
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+    if (raw.consentAgreed !== true) return null;
+    var keep = {};
+    PENDING_CARRY_FIELDS.forEach(function (key) {
+      if (raw[key] !== undefined) keep[key] = raw[key];
+    });
+    keep.consentAgreed = true;
+    keep.userId = user.id;
+    return keep;
+  }
+
+  /* メタデータ側の引き継ぎデータを消す（値を null にして中身を残さない）。
+     消去の失敗で本処理を止めないため、失敗は握って false を返す */
+  function clearPendingMetadata(client) {
+    var data = {};
+    data[PENDING_METADATA_KEY] = null;
+    return client.auth.updateUser({ data: data }).then(
+      function (res) {
+        return !(res && res.error);
+      },
+      function () {
+        return false;
+      }
+    );
   }
 
   /* ---------------- パスワード再設定の検知（登録簿 項目16） ----------------
@@ -360,19 +443,27 @@
 
     /* 会員登録。メール確認が済むまで本登録にならない（設計書 第3.3節）。
        同意（利用規約・プライバシー方針へのチェック）が無ければ呼び出し側で止める前提で、
-       ここでも consentAgreed が true でなければエラーにする（設計書 第5節）。 */
+       ここでも consentAgreed が true でなければエラーにする（設計書 第5節）。
+       入力内容の引き継ぎデータは、ユーザーメタデータにも載せる
+       （確認リンクを別のブラウザで開いても引き継げるようにするため）。 */
     signUp: function (params) {
       if (!params || params.consentAgreed !== true) {
         return Promise.reject(new Error("consent_required"));
       }
       return loadClient().then(function (client) {
+        var options = {};
+        if (params.captchaToken) options.captchaToken = params.captchaToken;
+        /* 引き継ぎデータをユーザーメタデータへ載せる（確認リンクを
+           別のブラウザで開いても、入力内容を引き継げるようにするため） */
+        var pendingData = {};
+        pendingData[PENDING_METADATA_KEY] =
+          buildPendingRegistrationPayload(params);
+        options.data = pendingData;
         return client.auth
           .signUp({
             email: params.email,
             password: params.password,
-            options: params.captchaToken
-              ? { captchaToken: params.captchaToken }
-              : undefined
+            options: options
           })
           .then(function (res) {
             if (res.error) throw res.error;
@@ -406,7 +497,11 @@
               };
             return completeRegistration(client, user, params).then(
               function () {
-                return { pendingEmailConfirmation: false, userId: user.id };
+                /* その場で登録が完了した場合は、メタデータの引き継ぎ
+                   データは不要なため消す（残置しない） */
+                return clearPendingMetadata(client).then(function () {
+                  return { pendingEmailConfirmation: false, userId: user.id };
+                });
               },
               function (err) {
                 /* アカウントは作成済みで、プロフィール・同意の保存だけが
@@ -449,6 +544,28 @@
           return completeRegistration(client, user, params || {});
         });
       });
+    },
+
+    /* ユーザーメタデータの引き継ぎデータを取り出す（画面側が確認後の
+       初回読み込みで使う）。メタデータは輸送専用で、記録の正本は
+       consents 表（completeRegistration の関門を通して書く） */
+    extractPendingRegistration: extractPendingRegistration,
+
+    /* メタデータ側の引き継ぎデータを消す。載っていない場合は何もしない。
+       消去はベストエフォートとし、失敗しても呼び出し側の処理は止めない */
+    clearPendingRegistrationMetadata: function () {
+      if (!enabled) return Promise.resolve(false);
+      return loadClient()
+        .then(function (client) {
+          return client.auth.getUser().then(function (res) {
+            var user = res.data ? res.data.user : null;
+            if (!user || !extractPendingRegistration(user)) return false;
+            return clearPendingMetadata(client);
+          });
+        })
+        .catch(function () {
+          return false;
+        });
     },
 
     /* ログイン。ユーザーID（login_id）、メールアドレスのどちらでも可。
@@ -674,9 +791,7 @@
                通信エラーなど他の失敗では読み直さず、そのまま失敗として扱う
                （列がある環境で興味だけ欠けた読みを成功扱いにしないため。
                Codex関門 2026-12-31 evening 第1回の中指摘） */
-            var msg = (res.error && res.error.message) || '';
-            var columnMissing = res.error && (res.error.code === 'PGRST204' || res.error.code === '42703' || msg.indexOf('interest_categories') >= 0);
-            if (!columnMissing) throw res.error;
+            if (!isInterestColumnMissingError(res.error)) throw res.error;
             return read("user_id, login_id, nickname, city_code, gender, age_band, favorite_purpose, created_at, updated_at").then(function (res2) {
               if (res2.error) throw res2.error;
               return res2.data;
@@ -715,7 +830,12 @@
        登録時の completeRegistration が担う前提で、更新された行が無ければ
        保存できたことにせずエラーにする。
        expectedUserId が渡された場合は、書き込み時点の認証ユーザーと
-       一致しなければ書き込まない（処理中のユーザー切り替わり対策） */
+       一致しなければ書き込まない（処理中のユーザー切り替わり対策）。
+       interest_categories 列が無い（適用 SQL 未実施）ために保存が失敗した
+       場合は、興味以外の項目だけで保存し直す（読み側の getProfile と対の
+       書き側フォールバック。U-1 実地テストの指摘3、2026-12-31）。戻り値は
+       { interestCategoriesSkipped } で、興味が保存できなかった場合は
+       true になる。列が無い以外の失敗は従来どおり失敗として投げる */
     updateProfile: function (fields, expectedUserId) {
       return loadClient().then(function (client) {
         return requireUser(client).then(function (user) {
@@ -735,17 +855,42 @@
               }
             }
           );
-          return client
-            .from("profiles")
-            .update(row)
-            .eq("user_id", user.id)
-            .select("user_id")
-            .then(function (res) {
-              if (res.error) throw res.error;
-              if (!res.data || res.data.length === 0) {
-                throw new Error("profile_missing");
+          function attempt(r) {
+            return client
+              .from("profiles")
+              .update(r)
+              .eq("user_id", user.id)
+              .select("user_id")
+              .then(function (res) {
+                if (res.error) throw res.error;
+                if (!res.data || res.data.length === 0) {
+                  throw new Error("profile_missing");
+                }
+              });
+          }
+          return attempt(row).then(
+            function () {
+              return { interestCategoriesSkipped: false };
+            },
+            function (err) {
+              if (
+                !("interest_categories" in row) ||
+                !isInterestColumnMissingError(err)
+              ) {
+                throw err;
               }
-            });
+              var reduced = {};
+              Object.keys(row).forEach(function (key) {
+                if (key !== "interest_categories") reduced[key] = row[key];
+              });
+              if (!Object.keys(reduced).length) {
+                return { interestCategoriesSkipped: true };
+              }
+              return attempt(reduced).then(function () {
+                return { interestCategoriesSkipped: true };
+              });
+            }
+          );
         });
       });
     },

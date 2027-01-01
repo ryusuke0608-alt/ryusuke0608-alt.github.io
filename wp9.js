@@ -1321,3 +1321,6 @@ if (typeof document !== 'undefined' && document.addEventListener) {
   });
 }
 /* ===== 入り口まわり ここまで ===== */
+/* 起動時の描き直し: app.js の初回描画は app.js 自前の画面で描かれるため、
+   wp9.js の読み込み後に、包み直した render で最終版の画面に描き直す */
+render();
