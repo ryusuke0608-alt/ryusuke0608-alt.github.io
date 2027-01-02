@@ -514,11 +514,17 @@ function loadHiddenIntents(){ try{ const v=JSON.parse(localStorage.getItem('yasu
 function saveHiddenIntents(){ try{ localStorage.setItem('yasumiru.hiddenIntents', JSON.stringify([...state.hiddenIntents])); }catch(e){} }
 /* 前回の中心の記憶（UIチェックリスト 6-2、決定48パッケージ1）: 出発地点を
    端末内（localStorage）にだけ保存し、再訪時は前回の中心から始められるように
-   する。保存するのは種類・座標・表示名だけで、位置情報を端末外へは出さない。
-   GPSの中心は、再訪時にそのまま「現在地」とは名乗らず「前回の現在地」と出す
-   （古い位置をいまの位置と誤認させないため）。 */
-function saveOrigin(){ try{ if (state.origin) localStorage.setItem('yasumiru.origin', JSON.stringify({ kind: state.origin.kind, name: state.origin.name || null, lat: state.origin.lat, lon: state.origin.lon, label: state.origin.label })); }catch(e){} }
-function loadSavedOrigin(){ try{ const v=JSON.parse(localStorage.getItem('yasumiru.origin')||'null'); if (!v || !['gps','preset','area','map_tap','facility'].includes(v.kind) || !Number.isFinite(v.lat) || !Number.isFinite(v.lon) || typeof v.label!=='string') return null; return { kind: v.kind, name: v.name || null, lat: v.lat, lon: v.lon, label: v.kind==='gps' ? '前回の現在地' : v.label, restored: true, selectedAt: new Date().toISOString() }; }catch(e){ return null; } }
+   する。保存するのは種類・座標・表示名と取得時刻だけで、位置情報を端末外へは
+   出さない。GPSの中心は、再訪時にそのまま「現在地」とは名乗らず「前回の現在地」
+   と出す（古い位置をいまの位置と誤認させないため）。
+   再訪時のGPS自動更新（2027-01-02 本人の実地報告を受けて追加）: 前回の中心が
+   GPSだった場合は、開いた直後に新しい位置の取得を試みる。許可済みなら黙って
+   最新の現在地へ差し替え、未決定なら取得試行でブラウザの許可カードが出る。
+   拒否済みの場合はブラウザ仕様で再表示できないため、開いた直後は何もせず、
+   案内は現在地ボタン側の専用文（項目27）に任せる。取得できるまでは「前回の
+   現在地」のまま使う。 */
+function saveOrigin(){ try{ if (state.origin) localStorage.setItem('yasumiru.origin', JSON.stringify({ kind: state.origin.kind, name: state.origin.name || null, lat: state.origin.lat, lon: state.origin.lon, label: state.origin.label, selectedAt: state.origin.selectedAt || null })); }catch(e){} }
+function loadSavedOrigin(){ try{ const v=JSON.parse(localStorage.getItem('yasumiru.origin')||'null'); if (!v || !['gps','preset','area','map_tap','facility'].includes(v.kind) || !Number.isFinite(v.lat) || !Number.isFinite(v.lon) || typeof v.label!=='string') return null; return { kind: v.kind, name: v.name || null, lat: v.lat, lon: v.lon, label: v.kind==='gps' ? '前回の現在地' : v.label, restored: true, selectedAt: typeof v.selectedAt==='string' ? v.selectedAt : null }; }catch(e){ return null; } }
 /* 最近使ったエリア（UIチェックリスト 6-3、決定48パッケージ1）: エリア選択の
    履歴を端末内にだけ残し、エリア一覧の上部に出す（最大5件・新しい順）。 */
 function loadRecentAreas(){ try{ const v=JSON.parse(localStorage.getItem('yasumiru.recentAreas')||'[]'); return Array.isArray(v)?v.filter(a=>typeof a==='string'):[]; }catch(e){ return []; } }
@@ -1138,6 +1144,46 @@ function useGeolocation() {
     state.originMessage=following?'現在地を中心に設定しました。移動すると自動で更新されます。':'現在地を中心に設定しました。'; const proceededGeo = proceedPendingIntent(); if (!proceededGeo) { if (state.screen === 'origin') back(); else render(); trackSearchAfterOriginChange(); }
   }, (err) => { if (mySeq !== gpsRequestSeq) return; if (err && err.code === 1) { /* PERMISSION_DENIED: 拒否済みの人には専用案内を出す */ state.originMessage=GEO_DENIED_MESSAGE; } else { state.originMessage='現在地を取得できませんでした（位置情報が許可されていないか、電波の届きにくい場所の可能性があります）。エリアを選ぶと、その周辺から探せます。'; } enter('origin'); }, {enableHighAccuracy:false,timeout:8000,maximumAge:0});
 }
+/* 再訪時のGPS自動更新（2027-01-02）: 復元した中心がGPS（前回の現在地）のとき
+   だけ、開いた直後に新しい位置を取り直す。許可の状態は Permissions API で
+   先に見て、拒否済みなら取得試行自体をしない（開いた直後に案内文で画面を
+   邪魔しないため。案内は現在地ボタンを押したときの専用文が出す）。
+   未決定の場合は取得試行がそのままブラウザの許可カードになる。
+   Permissions API が無い環境では取得試行に直接入り、拒否・失敗は無言で
+   終わる（前回の現在地のまま）。取得中に利用者が別の出発地点を選んだら、
+   その選択を上書きしない。 */
+function refreshRestoredGpsOrigin() {
+  const o = state.origin;
+  if (!o || o.kind !== 'gps' || !o.restored) return;
+  if (typeof navigator === 'undefined' || !navigator.geolocation || typeof navigator.geolocation.getCurrentPosition !== 'function') return;
+  /* 順序番号は入口で同期的に採番する。権限確認（Permissions API）の完了を
+     待つ間に利用者が別の出発地点を選ぶ（invalidatePendingGpsRequest）と
+     番号が進むため、確認完了後に attempt が動いても番号照合で弾け、
+     確認待ちの間の無効化が効く。現在地ボタン（useGeolocation）も採番する
+     ため、待ちの間に押された場合もそちらが優先される。 */
+  const mySeq = ++gpsRequestSeq;
+  const attempt = () => {
+    if (mySeq !== gpsRequestSeq) return; // 確認待ちの間に別の操作があったら取得自体を始めない
+    navigator.geolocation.getCurrentPosition(pos => {
+      if (mySeq !== gpsRequestSeq) return; // 取得中に現在地ボタン等の新しい取得が始まったら、そちらを優先する
+      if (!state.origin || state.origin.kind !== 'gps') return; // 取得中に別の出発地点が選ばれたら上書きしない
+      const { latitude, longitude, accuracy } = pos.coords;
+      if (!Number.isFinite(latitude) || !Number.isFinite(longitude) || !Number.isFinite(accuracy) || accuracy > 200) return; // 精度が低い場合は前回の現在地のまま
+      state.origin = { kind: 'gps', lat: latitude, lon: longitude, accuracyM: accuracy, label: `現在地（精度約${Math.round(accuracy)}m）`, selectedAt: new Date().toISOString() };
+      saveOrigin();
+      gpsRenderedOrigin = { lat: latitude, lon: longitude };
+      startGpsWatch();
+      render();
+    }, () => { /* 拒否・失敗時は前回の現在地のままにする */ }, { enableHighAccuracy: false, timeout: 8000, maximumAge: 0 });
+  };
+  if (typeof navigator !== 'undefined' && navigator.permissions && typeof navigator.permissions.query === 'function') {
+    let queryPromise = null;
+    try { queryPromise = navigator.permissions.query({ name: 'geolocation' }); } catch (e) { /* 同期例外時は取得試行へフォールバックする（Promise 拒否の扱いに合わせる） */ attempt(); return; }
+    queryPromise.then(st => { if (st && st.state === 'denied') return; attempt(); }).catch(() => attempt());
+  } else {
+    attempt();
+  }
+}
 app.addEventListener('click', ev => {
   const sbtn = ev.target.closest('[data-action="settings"],[data-action="toggleIntent"]');
   if (sbtn) { const sa=sbtn.dataset.action; if (sa==='settings') return enter('settings'); if (sa==='toggleIntent') { const id=sbtn.dataset.id; if (state.hiddenIntents.has(id)) state.hiddenIntents.delete(id); else { if (Object.keys(INTENTS).filter(x=>!state.hiddenIntents.has(x)).length<=1) return; state.hiddenIntents.add(id); } saveHiddenIntents(); return render(); } }
@@ -1168,9 +1214,11 @@ app.addEventListener('click', ev => {
   if (a==='usageConfirm') { state.confirmation=null; return enter('confirm'); }
 }, true);
 /* 再訪時は前回の中心を復元する（6-2）。保存が無い・壊れている場合は従来どおり
-   未設定から始める。 */
+   未設定から始める。復元した中心がGPSの場合は、開いた直後に最新の現在地への
+   更新を試みる（refreshRestoredGpsOrigin）。 */
 if (!state.origin) { const savedOrigin = loadSavedOrigin(); if (savedOrigin) state.origin = savedOrigin; }
 render();
+refreshRestoredGpsOrigin();
 
 /* ===== 入り口まわり（決定55・56・57＋決定58・59・60、UIパッケージ1.5）ここから =====
    中心は裏側の仕組みとし、表には「出発地点」という言葉も設定手順も出さない。
